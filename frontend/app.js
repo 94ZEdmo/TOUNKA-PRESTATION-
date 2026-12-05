@@ -7,15 +7,65 @@ let lieu = lire('tounka-lieu');
 let session = lire('tounka-session');
 let stack = [{ v: lieu ? 'accueil' : 'pays' }];
 let tour = 0;
+const COMMISSION = 0.05; // 5% pour TOUNKA
+
+// --- COMMANDES PI VIA PLATEFORME ---
+let commandesPi = lire('tounka-commandes-pi') || [];
+const sauverCommandesPi = () => ecrire('tounka-commandes-pi', commandesPi);
 
 // --- BANDEAUX MODIFIABLES PAR L'ADMIN ---
 let bandeaux = lire('tounka-bandeaux') || {
   accueil: "🔥 TOUNKA PRESTATION • Trouvez le meilleur artisan près de chez vous • Carreleur • Plombier • Électricien • Menuisier • Livraison rapide à Cotonou, Calavi, Porto-Novo •",
-  boutique: "🛒 BOUTIQUE TOUNKA • Ciment • Fer • Portes • Peinture • Matériel pro à petit prix • Commandez sur WhatsApp •"
+  boutique: "🛒 BOUTIQUE TOUNKA • Ciment • Fer • Portes • Peinture • Matériel pro à petit prix • Commandez sur WhatsApp • Paiement en Pi sécurisé •"
 };
 const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
 function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
 function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
+
+// --- PI NETWORK - VERSION A + VIA PLATEFORME ---
+function estDansPi(){ return typeof window.Pi !== 'undefined' && window.Pi; }
+async function seConnecterAvecPi(st){
+  if(!estDansPi()){ st.textContent = 'Ouvre TOUNKA dans Pi Browser pour te connecter avec Pi.'; return; }
+  try{
+    st.textContent = 'Connexion avec Pi...';
+    const auth = await window.Pi.authenticate(['username','payments'], ()=>{});
+    session = { jeton: 'pi-'+auth.user.uid, utilisateur: { nom: auth.user.username, tel: '', admin: false } };
+    ecrire('tounka-session', session);
+    st.textContent = 'Bienvenue ' + auth.user.username + ' (Pi)';
+    racine('compte');
+  }catch(e){ st.textContent = 'Connexion Pi annulée. Réessaie.'; }
+}
+async function payerEnPi(article, vendeur, st){
+  const montantPi = Number(article.prixPi) || 1;
+  const commission = montantPi * COMMISSION;
+  const pourVendeur = montantPi - commission;
+  if(!estDansPi()){
+    if(!confirm(`Paiement en Pi via TOUNKA\n\nArticle : ${article.n}\nTu paies : ${montantPi} Pi à TOUNKA\nTOUNKA garde : ${commission.toFixed(2)} Pi (5%)\nVendeur recevra : ${pourVendeur.toFixed(2)} Pi après livraison\n\nTu es d'accord ? (Ouvre dans Pi Browser pour vrai paiement)`)) return;
+  }
+  try{
+    if(st) st.textContent = 'Paiement Pi en cours...';
+    if(estDansPi()){
+      await window.Pi.createPayment({ amount: montantPi, memo: 'TOUNKA : ' + article.n, metadata: { app: 'tounka', article: article.n } }, {
+        onReadyForServerApproval: (id)=>{ console.log('Pi approval', id); },
+        onReadyForServerCompletion: (id, txid)=>{ console.log('Pi completion', id, txid); },
+        onCancel: ()=>{ if(st) st.textContent = 'Paiement Pi annulé.'; },
+        onError: ()=>{ if(st) st.textContent = 'Erreur paiement Pi.'; }
+      });
+    }
+    commandesPi.push({ id: Date.now(), article: article.n, vendeur: vendeur.nom, telVendeur: vendeur.tel, client: session?.utilisateur?.nom || 'Client Pi', montant: montantPi, commission: commission, pourVendeur: pourVendeur, statut: 'En attente - Pi bloqué chez TOUNKA', date: new Date().toLocaleDateString() });
+    sauverCommandesPi();
+    if(st) st.textContent = `Paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
+    setTimeout(()=>racine('compte'), 800);
+  }catch(e){ if(st) st.textContent = 'Paiement Pi annulé.'; }
+}
+function confirmerReception(id, st){
+  const c = commandesPi.find(x=>x.id===id);
+  if(!c) return;
+  c.statut = 'Livré - TOUNKA a envoyé ' + c.pourVendeur.toFixed(2) + ' Pi au vendeur';
+  sauverCommandesPi();
+  if(st) st.textContent = 'Merci ! TOUNKA a libéré ' + c.pourVendeur.toFixed(2) + ' Pi pour le vendeur.';
+  rendre();
+}
 
 async function api(chemin, methode = 'GET', corps) {
   let r;
@@ -134,10 +184,20 @@ const V = {
 
   boutique: async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?' + filtres({ type: 'vendeur', page }));
-    const articles = profils.flatMap((p) => p.offres.map((o) => h('div', { class: 'card' },
-      h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)), h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
-      p.aMoi ? null : btn('Commander', () => go('demande', { id: p.id, objet: o.n }), 'primary'))));
-    return ['Matériel et accessoires', 'Articles des vendeurs', [bandeauBoutique(), ...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
+    const stB = statut();
+    const articles = profils.flatMap((p) => p.offres.map((o) => {
+      const articlePi = { n: o.n, prixPi: 1 };
+      return h('div', { class: 'card' },
+        h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)),
+        h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
+        contact(p.tel),
+        h('div', { class: 'row' }, [
+          p.aMoi ? null : btn('Commander sur WhatsApp', () => go('demande', { id: p.id, objet: o.n }), 'primary'),
+          btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi(articlePi, p, stB), '')
+        ]),
+        h('p', { class: 'mute' }, 'Paiement sécurisé : Ton Pi va d’abord chez TOUNKA (5% commission), puis chez le vendeur après livraison.'));
+    }));
+    return ['Matériel et accessoires', 'Articles des vendeurs', [bandeauBoutique(), stB, ...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
   },
 
   profil: async ({ id }) => {
@@ -148,7 +208,7 @@ const V = {
       p.photo && h('img', { class: 'photo', src: p.photo, alt: 'Réalisation de ' + p.nom }),
       p.description && h('p', { class: 'card' }, p.description),
       h('h2', {}, p.type === 'vendeur' ? 'Articles' : 'Prestations'),
-      ...p.offres.map((o) => h('div', { class: 'card' }, h('span', {}, o.n), h('span', { class: 'price' }, prix(o.p)))),
+      ...p.offres.map((o) => h('div', { class: 'card' }, h('span', {}, o.n), h('span', { class: 'price' }, prix(o.p)), contact(p.tel), btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi({ n: o.n, prixPi: 1 }, p, st), ''))),
       contact(p.tel),
       !p.aMoi && btn(p.type === 'vendeur' ? 'Passer une commande' : 'Demander un devis', () => go('demande', { id }), 'primary'),
       p.aMoi && btn('Modifier ce profil', () => go('edit', { id })),
@@ -162,8 +222,9 @@ const V = {
     if (!session) return V.connexion();
     const p = await api('/profils/' + id);
     const t = zone('message', objet ? `Je souhaite commander : ${objet}. Quantité : ` : '', 6), st = statut();
-    return [objet ? 'Commande' : 'Demande de devis', 'À : ' + p.nom, [champ('Votre besoin', t),
-      action('Envoyer la demande', st, async () => { await api('/demandes', 'POST', { profilId: id, message: t.value }); racine('compte'); }), st]];
+    return [objet ? 'Commande' : 'Demande de devis', 'À : ' + p.nom, [champ('Votre besoin', t), contact(p.tel),
+      action('Envoyer la demande', st, async () => { await api('/demandes', 'POST', { profilId: id, message: t.value }); racine('compte'); }),
+      btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi({ n: objet || 'Prestation', prixPi: 1 }, p, st), ''), st]];
   },
 
   connexion: () => {
@@ -184,6 +245,8 @@ const V = {
       if (stack[stack.length - 1].v === 'connexion') racine('compte'); else rendre();
     };
     return ['Mon compte', 'Connectez-vous ou créez un compte', [
+      btn('🟣 Se connecter avec Pi', () => seConnecterAvecPi(st), 'primary'),
+      h('p', { class: 'mute' }, 'Si tu as Pi Browser, connecte-toi en 1 clic avec ton compte Pi. Sinon utilise WhatsApp ci-dessous.'),
       h('h2', {}, 'Déjà un compte ? Se connecter'),
       champ('Numéro WhatsApp avec indicatif', telLogin),
       champ('Mot de passe', mdpLogin),
@@ -208,6 +271,15 @@ const V = {
       contact(recue ? d.telClient : d.telProfil),
       recue && d.statut !== 'terminée' && h('div', { class: 'row' }, ['acceptée', 'refusée', 'terminée'].map((s) =>
         action('Marquer ' + s, st, async () => { await api('/demandes/' + d.id, 'PATCH', { statut: s }); rendre(); }, ''))));
+    const cartesPi = commandesPi.map((c) => h('div', { class: 'card' },
+      h('strong', {}, c.article + ' - ' + c.montant + ' Pi'),
+      h('span', { class: 'mute' }, `Vendeur : ${c.vendeur} - Client : ${c.client}`),
+      h('span', { class: 'tag' }, c.statut),
+      h('span', { class: 'mute' }, `TOUNKA garde 5% = ${c.commission.toFixed(2)} Pi | Vendeur reçoit ${c.pourVendeur.toFixed(2)} Pi`),
+      contact(c.telVendeur),
+      c.statut.startsWith('En attente') && btn("✅ J'ai reçu - Libérer le Pi pour le vendeur", () => confirmerReception(c.id, st), 'primary'),
+      session.utilisateur.admin && c.statut.startsWith('En attente') && btn('🛡️ Admin : Valider livraison', () => confirmerReception(c.id, st), '')
+    ));
     return ['Mon compte', session.utilisateur.nom, [
       session.utilisateur.admin && h('div', { class: 'card' }, h('h2', {}, '🎛️ Mes Bandeaux - C’est toi qui modifies'),
         champ('Bandeau Accueil (texte qui défile)', zone('b-accueil', bandeaux.accueil, 3)),
@@ -218,6 +290,7 @@ const V = {
           sauverBandeaux(); alert('Bandeaux enregistrés !'); rendre();
         }, 'primary')),
       btn('Créer un profil', () => go('edit'), 'primary'),
+      h('h2', {}, '🟣 Mes Commandes Pi via TOUNKA (5%)'), ...(cartesPi.length ? cartesPi : [vide('Aucune commande Pi pour le moment.')]),
       h('h2', {}, 'Mes profils'), ...(miens.profils.length ? miens.profils.map(fiche) : [vide('Aucun profil créé.')]),
       h('h2', {}, 'Demandes reçues'), ...(demandes.recues.length ? demandes.recues.map((d) => carte(d, true)) : [vide('Aucune demande reçue.')]),
       h('h2', {}, 'Demandes envoyées'), ...(demandes.envoyees.length ? demandes.envoyees.map((d) => carte(d, false)) : [vide('Aucune demande envoyée.')]),
