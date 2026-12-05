@@ -167,19 +167,34 @@ const V = {
   },
 
   connexion: () => {
-    const nom = saisir('nom', '', { autocomplete: 'name', maxlength: 60 });
-    const tel = saisir('tel', '', { type: 'tel', autocomplete: 'tel', placeholder: '229 01 …' });
-    const mdp = saisir('mdp', '', { type: 'password', autocomplete: 'current-password', maxlength: 100 });
+    const nom = saisir('nom', '', { autocomplete: 'name', maxlength: 80, placeholder: 'Ex : Moussiliou Tounka' });
+    const telLogin = saisir('tel-login', '', { type: 'tel', autocomplete: 'tel', placeholder: '229 01 …' });
+    const mdpLogin = saisir('mdp-login', '', { type: 'password', autocomplete: 'current-password', maxlength: 100, placeholder: 'Ton mot de passe' });
+    const telIns = saisir('tel-ins', '', { type: 'tel', autocomplete: 'tel', placeholder: '229 01 …' });
+    const mdpIns = saisir('mdp-ins', '', { type: 'password', autocomplete: 'new-password', maxlength: 100, placeholder: '8 caractères minimum' });
     const st = statut();
     const entrer = async (chemin) => {
-      session = await api('/auth/' + chemin, 'POST', { nom: nom.value, tel: tel.value, motDePasse: mdp.value });
+      const tel = chemin === 'connexion' ? telLogin.value : telIns.value;
+      const mdp = chemin === 'connexion' ? mdpLogin.value : mdpIns.value;
+      if (!tel.trim()) { st.textContent = 'Mets ton numéro WhatsApp.'; return; }
+      if (!mdp.trim()) { st.textContent = 'Mets ton mot de passe.'; return; }
+      if (chemin === 'inscription' && !nom.value.trim()) { st.textContent = 'Mets ton Nom et Prénom.'; return; }
+      session = await api('/auth/' + chemin, 'POST', { nom: nom.value, tel: tel, motDePasse: mdp });
       ecrire('tounka-session', session);
       if (stack[stack.length - 1].v === 'connexion') racine('compte'); else rendre();
     };
     return ['Mon compte', 'Connectez-vous ou créez un compte', [
-      champ('Téléphone avec indicatif', tel), champ('Mot de passe (8 caractères minimum)', mdp),
+      h('h2', {}, 'Déjà un compte ? Se connecter'),
+      champ('Numéro WhatsApp avec indicatif', telLogin),
+      champ('Mot de passe', mdpLogin),
       action('Se connecter', st, () => entrer('connexion')),
-      h('h2', {}, 'Nouveau ?'), champ('Votre nom', nom), action('Créer mon compte', st, () => entrer('inscription'), ''), st]];
+      btn('Mot de passe oublié ?', () => { st.textContent = 'Tu as oublié ton mot de passe ? Contacte l’Admin TOUNKA PRESTATION sur WhatsApp pour le réinitialiser.'; }, ''),
+      h('h2', {}, 'Nouveau ? Créer mon compte'),
+      champ('Nom et Prénom', nom),
+      champ('Numéro WhatsApp avec indicatif', telIns),
+      champ('Mot de passe (8 caractères minimum)', mdpIns),
+      action('Créer mon compte', st, () => entrer('inscription'), ''),
+      st]];
   },
 
   compte: async () => {
