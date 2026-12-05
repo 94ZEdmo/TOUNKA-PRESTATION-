@@ -35,7 +35,6 @@ async function seConnecterAvecPi(st){
     racine('compte');
   }catch(e){ st.textContent = 'Connexion Pi annulée. Réessaie.'; }
 }
-// VRAI PAIEMENT : Front -> Pi -> Serveur (approve) -> Pi -> Serveur (complete)
 async function payerEnPi(article, vendeur, st){
   const montantPi = Number(article.prixPi) || 1;
   const commission = montantPi * COMMISSION;
@@ -45,17 +44,14 @@ async function payerEnPi(article, vendeur, st){
     if(st) st.textContent = 'Paiement Pi réel en cours... Ne ferme pas.';
     await window.Pi.createPayment({ amount: montantPi, memo: 'TOUNKA : ' + article.n, metadata: { app: 'tounka', article: article.n } }, {
       onReadyForServerApproval: async (paymentId)=>{
-        // On demande au serveur TOUNKA d'approuver avec PI_API_KEY
         const r = await fetch('/api/pi/approve', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ paymentId }) });
         const d = await r.json().catch(()=>({}));
         if(!r.ok) throw new Error(d.erreur || 'Serveur TOUNKA a refusé le paiement.');
       },
       onReadyForServerCompletion: async (paymentId, txid)=>{
-        // On demande au serveur de confirmer + enregistrer avec commission 5%
         const r = await fetch('/api/pi/complete', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ paymentId, txid, article: article.n, montant: montantPi, vendeur: vendeur.nom, vendeurTel: vendeur.tel }) });
         const d = await r.json().catch(()=>({}));
         if(!r.ok) throw new Error(d.erreur || 'Confirmation Pi échouée.');
-        // On garde aussi une copie locale pour afficher vite
         commandesPi.push({ id: Date.now(), article: article.n, vendeur: vendeur.nom, telVendeur: vendeur.tel, client: session?.utilisateur?.nom || 'Client Pi', montant: montantPi, commission: commission, pourVendeur: pourVendeur, statut: 'En attente - Pi bloqué chez TOUNKA', date: new Date().toLocaleDateString() });
         sauverCommandesPi();
         if(st) st.textContent = `Vrai paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
@@ -67,7 +63,6 @@ async function payerEnPi(article, vendeur, st){
   }catch(e){ if(st) st.textContent = 'Paiement Pi annulé : ' + e.message; }
 }
 async function confirmerReception(id, st){
-  // On prévient le serveur aussi
   try { await fetch('/api/pi/livrer', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ id }) }); } catch {}
   const c = commandesPi.find(x=>x.id===id);
   if(c){
@@ -131,8 +126,11 @@ function aConfirmer(texte, st, f) {
 function filtres(extra) {
   return new URLSearchParams({ ...(lieu || {}), ...extra }).toString();
 }
+// Carte profil AVEC PHOTO - c'est ce que le client voit
 const fiche = (p) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: p.id }) },
-  h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.type === 'vendeur' ? 'Vendeur · ' : ''}${p.metier} · ${p.quartier}, ${p.ville}`));
+  p.photo ? h('img', { class: 'photo', src: p.photo, alt: 'Photo de ' + p.nom }) : null,
+  h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.type === 'vendeur' ? 'Vendeur · ' : ''}${p.metier} · ${p.quartier}, ${p.ville}`),
+  p.description ? h('span', { class: 'mute' }, p.description.slice(0, 80)) : null);
 const contact = (tel) => h('a', { class: 'link', href: 'https://wa.me/' + tel, target: '_blank', rel: 'noopener' }, 'WhatsApp +' + tel);
 
 function saisieLibre(titre, f) {
@@ -183,7 +181,16 @@ const V = {
       }, 300);
     };
     montrerMetiers();
-    return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [bandeauAccueil(), btn('Changer de lieu', () => go('pays')), champ('Rechercher', q), res]];
+    return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [
+      bandeauAccueil(),
+      btn('Changer de lieu', () => go('pays')),
+      h('h2', {}, 'Voir les profils publiés'),
+      h('div', { class: 'row' }, [
+        btn('👷 Voir TOUS les Artisans', () => go('tous-artisans'), 'primary'),
+        btn('🛒 Voir TOUS les Vendeurs', () => go('tous-vendeurs'), 'primary'),
+      ]),
+      h('p', { class: 'mute' }, 'Clique pour voir tous les profils déjà publiés, avec leurs photos.'),
+      champ('Rechercher', q), res]];
   },
 
   liste: async ({ m, page = 0 }) => {
@@ -193,12 +200,33 @@ const V = {
       suite && btn('Voir plus', () => go('liste', { m, page: page + 1 }))]];
   },
 
+  // NOUVEAU : TOUS LES ARTISANS - sans filtre de lieu, le client voit tout
+  'tous-artisans': async ({ page = 0 }) => {
+    const { profils, suite } = await api('/profils?type=artisan&page=' + page);
+    return ['Tous les Artisans', 'Tous les artisans qui ont publié leur profil', [
+      ...(profils.length ? profils.map(fiche) : [vide('Aucun artisan pour le moment. Sois le premier !'), btn('Créer un profil', () => go('edit'), 'primary')]),
+      suite && btn('Voir plus', () => go('tous-artisans', { page: page + 1 }))]];
+  },
+
+  // NOUVEAU : TOUS LES VENDEURS
+  'tous-vendeurs': async ({ page = 0 }) => {
+    const { profils, suite } = await api('/profils?type=vendeur&page=' + page);
+    return ['Tous les Vendeurs', 'Tous les vendeurs qui ont publié leur profil', [
+      ...(profils.length ? profils.map((p) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: p.id }) },
+        p.photo ? h('img', { class: 'photo', src: p.photo, alt: p.nom }) : null,
+        h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.metier} · ${p.quartier}, ${p.ville}`),
+        h('span', { class: 'mute' }, (p.offres.length || 0) + ' article(s) en boutique')
+      )) : [vide('Aucun vendeur pour le moment.')]),
+      suite && btn('Voir plus', () => go('tous-vendeurs', { page: page + 1 }))]];
+  },
+
   boutique: async ({ page = 0 }) => {
-    const { profils, suite } = await api('/profils?' + filtres({ type: 'vendeur', page }));
+    const { profils, suite } = await api('/profils?type=vendeur&page=' + page);
     const stB = statut();
     const articles = profils.flatMap((p) => p.offres.map((o) => {
       const articlePi = { n: o.n, prixPi: 1 };
       return h('div', { class: 'card' },
+        p.photo ? h('img', { class: 'photo', src: p.photo, alt: o.n }) : h('p', { class: 'mute' }, '📦 Pas de photo - Le vendeur doit ajouter une photo'),
         h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)),
         h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
         contact(p.tel),
