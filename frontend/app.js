@@ -22,7 +22,7 @@ const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
 function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
 function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
 
-// --- PI NETWORK - VERSION A + VIA PLATEFORME ---
+// --- PI NETWORK - VRAI PAIEMENT VIA SERVEUR ---
 function estDansPi(){ return typeof window.Pi !== 'undefined' && window.Pi; }
 async function seConnecterAvecPi(st){
   if(!estDansPi()){ st.textContent = 'Ouvre TOUNKA dans Pi Browser pour te connecter avec Pi.'; return; }
@@ -35,35 +35,46 @@ async function seConnecterAvecPi(st){
     racine('compte');
   }catch(e){ st.textContent = 'Connexion Pi annulée. Réessaie.'; }
 }
+// VRAI PAIEMENT : Front -> Pi -> Serveur (approve) -> Pi -> Serveur (complete)
 async function payerEnPi(article, vendeur, st){
   const montantPi = Number(article.prixPi) || 1;
   const commission = montantPi * COMMISSION;
   const pourVendeur = montantPi - commission;
-  if(!estDansPi()){
-    if(!confirm(`Paiement en Pi via TOUNKA\n\nArticle : ${article.n}\nTu paies : ${montantPi} Pi à TOUNKA\nTOUNKA garde : ${commission.toFixed(2)} Pi (5%)\nVendeur recevra : ${pourVendeur.toFixed(2)} Pi après livraison\n\nTu es d'accord ? (Ouvre dans Pi Browser pour vrai paiement)`)) return;
-  }
+  if(!estDansPi()){ alert('Ouvre TOUNKA dans Pi Browser pour payer en Pi réel. Ton Pi va chez TOUNKA, TOUNKA garde 5%, vendeur reçoit 95% après livraison.'); return; }
   try{
-    if(st) st.textContent = 'Paiement Pi en cours...';
-    if(estDansPi()){
-      await window.Pi.createPayment({ amount: montantPi, memo: 'TOUNKA : ' + article.n, metadata: { app: 'tounka', article: article.n } }, {
-        onReadyForServerApproval: (id)=>{ console.log('Pi approval', id); },
-        onReadyForServerCompletion: (id, txid)=>{ console.log('Pi completion', id, txid); },
-        onCancel: ()=>{ if(st) st.textContent = 'Paiement Pi annulé.'; },
-        onError: ()=>{ if(st) st.textContent = 'Erreur paiement Pi.'; }
-      });
-    }
-    commandesPi.push({ id: Date.now(), article: article.n, vendeur: vendeur.nom, telVendeur: vendeur.tel, client: session?.utilisateur?.nom || 'Client Pi', montant: montantPi, commission: commission, pourVendeur: pourVendeur, statut: 'En attente - Pi bloqué chez TOUNKA', date: new Date().toLocaleDateString() });
-    sauverCommandesPi();
-    if(st) st.textContent = `Paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
-    setTimeout(()=>racine('compte'), 800);
-  }catch(e){ if(st) st.textContent = 'Paiement Pi annulé.'; }
+    if(st) st.textContent = 'Paiement Pi réel en cours... Ne ferme pas.';
+    await window.Pi.createPayment({ amount: montantPi, memo: 'TOUNKA : ' + article.n, metadata: { app: 'tounka', article: article.n } }, {
+      onReadyForServerApproval: async (paymentId)=>{
+        // On demande au serveur TOUNKA d'approuver avec PI_API_KEY
+        const r = await fetch('/api/pi/approve', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ paymentId }) });
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok) throw new Error(d.erreur || 'Serveur TOUNKA a refusé le paiement.');
+      },
+      onReadyForServerCompletion: async (paymentId, txid)=>{
+        // On demande au serveur de confirmer + enregistrer avec commission 5%
+        const r = await fetch('/api/pi/complete', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ paymentId, txid, article: article.n, montant: montantPi, vendeur: vendeur.nom, vendeurTel: vendeur.tel }) });
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok) throw new Error(d.erreur || 'Confirmation Pi échouée.');
+        // On garde aussi une copie locale pour afficher vite
+        commandesPi.push({ id: Date.now(), article: article.n, vendeur: vendeur.nom, telVendeur: vendeur.tel, client: session?.utilisateur?.nom || 'Client Pi', montant: montantPi, commission: commission, pourVendeur: pourVendeur, statut: 'En attente - Pi bloqué chez TOUNKA', date: new Date().toLocaleDateString() });
+        sauverCommandesPi();
+        if(st) st.textContent = `Vrai paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
+        setTimeout(()=>racine('compte'), 800);
+      },
+      onCancel: ()=>{ if(st) st.textContent = 'Paiement Pi annulé.'; },
+      onError: ()=>{ if(st) st.textContent = 'Erreur paiement Pi.'; }
+    });
+  }catch(e){ if(st) st.textContent = 'Paiement Pi annulé : ' + e.message; }
 }
-function confirmerReception(id, st){
+async function confirmerReception(id, st){
+  // On prévient le serveur aussi
+  try { await fetch('/api/pi/livrer', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ id }) }); } catch {}
   const c = commandesPi.find(x=>x.id===id);
-  if(!c) return;
-  c.statut = 'Livré - TOUNKA a envoyé ' + c.pourVendeur.toFixed(2) + ' Pi au vendeur';
-  sauverCommandesPi();
-  if(st) st.textContent = 'Merci ! TOUNKA a libéré ' + c.pourVendeur.toFixed(2) + ' Pi pour le vendeur.';
+  if(c){
+    c.statut = 'Livré - TOUNKA a envoyé ' + c.pourVendeur.toFixed(2) + ' Pi au vendeur';
+    sauverCommandesPi();
+  }
+  if(st) st.textContent = 'Merci ! TOUNKA va libérer le Pi pour le vendeur.';
   rendre();
 }
 
