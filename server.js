@@ -3,18 +3,18 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { db } from "./db.js";
-import { METIERS, LIEUX } from "./donnees.js";
+import { db } from "./backend/db.js";
+import { METIERS, LIEUX } from "./backend/donnees.js";
 import {
   hacher,
   verifier,
   nouveauJeton,
   empreinte,
   tropDeRequetes,
-} from "./securite.js";
+} from "./backend/securite.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
-const FRONT = join(dirname(fileURLToPath(import.meta.url)), "..", "frontend");
+const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
 const FICHIERS = {
   "/": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
@@ -61,7 +61,7 @@ function telephone(v) {
   );
   return t;
 }
-const normaliser = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const normaliser = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function validerProfil(c) {
   const p = {
@@ -356,7 +356,6 @@ function repondre(res, code, donnees) {
   res.end(JSON.stringify(donnees));
 }
 function adresse(req) {
-  // Derrière un proxy de confiance (hébergeur), définissez PROXY=1.
   return (
     (process.env.PROXY === "1" &&
       req.headers["x-forwarded-for"]?.split(",").at(-1).trim()) ||
