@@ -1,4 +1,4 @@
-// Serveur TOUNKA PRESTATION : API REST + fichiers du front-end.
+// Serveur TOUNKA PRESTATION : API REST + fichiers du front-end + VRAI PAIEMENT PI.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -15,6 +15,28 @@ import {
 
 const PORT = Number(process.env.PORT ?? 3000);
 const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
+const PI_API_KEY = process.env.PI_API_KEY || "";
+const COMMISSION_PI = 0.05; // 5% pour TOUNKA
+
+// On essaie de créer la table commandes Pi si elle n'existe pas
+try {
+  db.prepare(`CREATE TABLE IF NOT EXISTS commandes_pi (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payment_id TEXT,
+    txid TEXT,
+    article TEXT,
+    montant REAL,
+    commission REAL,
+    pour_vendeur REAL,
+    vendeur TEXT,
+    vendeur_tel TEXT,
+    client TEXT,
+    client_id INTEGER,
+    statut TEXT,
+    cree_le TEXT DEFAULT (datetime('now'))
+  )`).run();
+} catch(e) { console.log('Table commandes_pi déjà gérée dans db.js ou non créée', e.message); }
+
 const FICHIERS = {
   "/": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
@@ -29,7 +51,7 @@ const SECURITE = {
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",
   "Content-Security-Policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com",
+    "default-src 'self'; script-src 'self' https://sdk.minepi.com; connect-src 'self' https://api.minepi.com; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com",
 };
 const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 
@@ -324,6 +346,63 @@ route("GET", "/api/signalements", { auth: true }, ({ u }) => {
     .all();
 });
 
+// ================= VRAI PAIEMENT PI - TOUNKA =================
+// 1. Pi demande à ton serveur : "Tu es d'accord pour ce paiement ?"
+route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
+  const paymentId = texte(corps.paymentId, "PaymentId", 100);
+  exiger(PI_API_KEY, "PI_API_KEY manquante. Mets-la dans Render > Environment.", 500);
+  const r = await fetch(`https://api.minepi.com/v2/payments/${paymentId}/approve`, {
+    method: "POST",
+    headers: { Authorization: `Key ${PI_API_KEY}`, "Content-Type": "application/json" },
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Erreur(400, data?.message || "Pi a refusé l'approbation.");
+  console.log("PI APPROVE OK", paymentId);
+  return data;
+});
+
+// 2. Pi dit : "C'est payé, tu peux enregistrer la commande"
+route("POST", "/api/pi/complete", { limite: 50 }, async ({ corps, u }) => {
+  const paymentId = texte(corps.paymentId, "PaymentId", 100);
+  const txid = texte(corps.txid, "Txid", 200);
+  exiger(PI_API_KEY, "PI_API_KEY manquante. Mets-la dans Render > Environment.", 500);
+  const r = await fetch(`https://api.minepi.com/v2/payments/${paymentId}/complete`, {
+    method: "POST",
+    headers: { Authorization: `Key ${PI_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ txid }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Erreur(400, data?.message || "Pi a refusé la confirmation.");
+  // On calcule la commission 5% et on enregistre
+  const montant = Number(data?.amount || corps.montant || 0);
+  const commission = montant * COMMISSION_PI;
+  const pourVendeur = montant - commission;
+  try {
+    db.prepare(`INSERT INTO commandes_pi (payment_id, txid, article, montant, commission, pour_vendeur, vendeur, vendeur_tel, client, client_id, statut) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(paymentId, txid, String(corps.article || "Article TOUNKA"), montant, commission, pourVendeur, String(corps.vendeur || ""), String(corps.vendeurTel || ""), u?.nom || "Client Pi", u?.id || null, "En attente - Pi bloque chez TOUNKA");
+  } catch(e) { console.log("Commande Pi non sauvée en DB (mais paiement Pi OK)", e.message); }
+  console.log("PI COMPLETE OK", paymentId, "montant", montant, "commission 5%", commission, "vendeur recoit", pourVendeur);
+  return { ok: true, montant, commission, pourVendeur, pi: data };
+});
+
+// 3. Pour voir tes commandes Pi dans Mon Compte (Admin + Client)
+route("GET", "/api/pi/commandes", { auth: true }, ({ u }) => {
+  try {
+    const lignes = db.prepare(`SELECT * FROM commandes_pi WHERE client_id = ? OR vendeur_tel = ? OR ? = 1 ORDER BY id DESC LIMIT 100`).all(u.id, u.tel, u.admin ? 1 : 0);
+    return lignes;
+  } catch { return []; }
+});
+
+// 4. Client ou Admin valide la livraison -> on libère pour le vendeur
+route("POST", "/api/pi/livrer", { auth: true }, ({ corps, u }) => {
+  const id = Number(corps.id) || 0;
+  exiger(id, "Commande invalide.");
+  try {
+    db.prepare(`UPDATE commandes_pi SET statut = 'Livre - TOUNKA a envoye au vendeur' WHERE id = ?`).run(id);
+  } catch {}
+  return { ok: true };
+});
+
 async function lireCorps(req) {
   const morceaux = [];
   let taille = 0;
@@ -401,11 +480,8 @@ export const serveur = createServer(async (req, res) => {
     const corps = ["POST", "PUT", "PATCH"].includes(req.method)
       ? await lireCorps(req)
       : {};
-    repondre(
-      res,
-      200,
-      r.action({ corps, u, jeton, id: Number(m[1]), params: url.searchParams })
-    );
+    const resultat = await r.action({ corps, u, jeton, id: Number(m[1]), params: url.searchParams });
+    repondre(res, 200, resultat);
   } catch (e) {
     if (e instanceof Erreur)
       return repondre(res, e.code, { erreur: e.message });
