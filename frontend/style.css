@@ -5,27 +5,28 @@
 body{background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.45}
 *{box-sizing:border-box}
 .wrap{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-header{background:var(--head);color:var(--onhead);border-radius:0 0 24px 24px;padding-block:14px 18px}
+header{background:linear-gradient(135deg,#1E2A5A 0%,#2B3D85 100%);color:var(--onhead);border-radius:0 0 24px 24px;padding-block:14px 18px;box-shadow:0 8px 24px rgba(30,42,90,.25)}
 header .top{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
-.brand{font:700 15px Sora,sans-serif}.brand span{color:var(--accent)}
+.brand{font:800 16px Sora,sans-serif;letter-spacing:.5px}.brand span{color:var(--accent)}
 h1{font:700 22px Sora,sans-serif;margin:8px 0 2px;text-wrap:balance}
-h2{font:600 16px Sora,sans-serif;margin:8px 0 0}
+h2{font:700 16px Sora,sans-serif;margin:8px 0 0}
 header p{margin:0;font-size:13px;opacity:.88}
 main{display:flex;flex-direction:column;gap:12px;padding-block:16px 100px}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;padding:0 14px}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
+button{cursor:pointer;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;padding:0 14px;transition:.2s}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent);box-shadow:0 4px 12px rgba(255,179,71,.35)}
 button.ghost{background:transparent;color:var(--onhead);border-color:currentColor;min-height:40px;font-size:13px}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 input,select,textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:10px 12px}
 label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
-.grid button{min-height:72px;font-size:13px;padding:8px 4px;line-height:1.25}
+.grid button{min-height:72px;font-size:13px;padding:8px 4px;line-height:1.25;box-shadow:0 2px 8px rgba(0,0,0,.05)}
 .grid small{display:block;font-weight:400;color:var(--mute)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;text-align:left;min-width:0;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;text-align:left;min-width:0;overflow-wrap:anywhere;box-shadow:0 2px 10px rgba(0,0,0,.04)}
 button.card{padding:14px;height:auto;align-items:stretch}
 .mute{color:var(--mute);font-size:13px;font-weight:400}
-.price{color:var(--price);font-weight:600}
+.price{color:var(--price);font-weight:700}
 .tag{align-self:flex-start;background:var(--soft);border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 130px}
 img.photo{width:100%;max-height:230px;object-fit:cover;border-radius:12px}
@@ -38,3 +39,11 @@ nav button[aria-current="page"]{color:var(--price);box-shadow:inset 0 3px 0 var(
 body{margin:0}
 [hidden]{display:none!important}
 .col{display:flex;flex-direction:column;gap:12px}
+/* --- BANDEAUX DEFILANTS --- */
+.bandeau{overflow:hidden;border-radius:14px;padding:11px 0;white-space:nowrap;position:relative;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.bandeau-accueil{background:linear-gradient(90deg,#FFB347,#FF8C42);color:#1E2A5A;font-weight:700}
+.bandeau-boutique{background:linear-gradient(90deg,#1E2A5A,#2B3D85);color:#fff;font-weight:700}
+.bandeau span{display:inline-block;padding-left:100%;animation:defile 22s linear infinite}
+.bandeau-boutique span{animation-duration:28s}
+@keyframes defile{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+.bandeau:hover span{animation-play-state:paused}
