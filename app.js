@@ -1,0 +1,251 @@
+'use strict';
+// Front-end TOUNKA PRESTATION. Tout texte saisi est inséré comme texte, jamais comme HTML.
+let REF = { metiers: [], lieux: {} };
+const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage bloqué */ } };
+let lieu = lire('tounka-lieu');
+let session = lire('tounka-session');
+let stack = [{ v: lieu ? 'accueil' : 'pays' }];
+let tour = 0;
+
+async function api(chemin, methode = 'GET', corps) {
+  let r;
+  try {
+    r = await fetch('/api' + chemin, {
+      method: methode,
+      headers: { ...(corps && { 'Content-Type': 'application/json' }), ...(session && { Authorization: 'Bearer ' + session.jeton }) },
+      body: corps && JSON.stringify(corps)
+    });
+  } catch { throw new Error('Pas de connexion au serveur. Vérifiez votre réseau.'); }
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && session && !chemin.startsWith('/auth')) { session = null; ecrire('tounka-session', null); }
+  if (!r.ok) throw new Error(d.erreur || 'Erreur du serveur.');
+  return d;
+}
+
+const $ = (id) => document.getElementById(id);
+function h(tag, props, ...enfants) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith('on')) e[k] = v; else if (k === 'class') e.className = v; else e.setAttribute(k, v);
+  }
+  for (const c of enfants.flat()) if (c != null && c !== false) e.append(c);
+  return e;
+}
+const btn = (t, f, c) => h('button', { type: 'button', class: c || '', onclick: f }, t);
+const champ = (t, el) => h('label', {}, t, el);
+const saisir = (id, valeur = '', props = {}) => { const e = h('input', { id, ...props }); e.value = valeur; return e; };
+const zone = (id, valeur = '', lignes = 4) => { const e = h('textarea', { id, rows: lignes }); e.value = valeur; return e; };
+const choix = (id, options, valeur) => { const e = h('select', { id }, options.map(([k, t]) => h('option', { value: k }, t))); e.value = valeur; return e; };
+const statut = () => h('p', { role: 'status' });
+const vide = (t) => h('p', { class: 'mute' }, t);
+const prix = (p) => (p ? p + ' FCFA' : 'Sur devis');
+const go = (v, a) => { stack.push({ v, ...a }); rendre(); };
+const racine = (v) => { stack = [{ v }]; rendre(); };
+
+// Bouton qui lance une action serveur, bloque le double clic et affiche l'erreur.
+function action(texte, st, f, classe = 'primary') {
+  const b = btn(texte, async () => {
+    b.disabled = true; st.textContent = '';
+    try { await f(); } catch (e) { st.textContent = e.message; } finally { b.disabled = false; }
+  }, classe);
+  return b;
+}
+function aConfirmer(texte, st, f) {
+  let sur = false;
+  const b = action(texte, st, async () => {
+    if (!sur) { sur = true; b.textContent = 'Toucher encore pour confirmer'; return; }
+    await f();
+  }, '');
+  return b;
+}
+function filtres(extra) {
+  return new URLSearchParams({ ...(lieu || {}), ...extra }).toString();
+}
+const fiche = (p) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: p.id }) },
+  h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.type === 'vendeur' ? 'Vendeur · ' : ''}${p.metier} · ${p.quartier}, ${p.ville}`));
+const contact = (tel) => h('a', { class: 'link', href: 'https://wa.me/' + tel, target: '_blank', rel: 'noopener' }, 'WhatsApp +' + tel);
+
+function saisieLibre(titre, f) {
+  const i = saisir('autre', '', { maxlength: 60 });
+  const ok = () => { if (i.value.trim()) f(i.value.trim()); };
+  i.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+  return h('div', { class: 'card' }, champ(titre, i), btn('Valider', ok, 'primary'));
+}
+function reduirePhoto(fichier) {
+  return new Promise((ok, ko) => {
+    const url = URL.createObjectURL(fichier), image = new Image();
+    image.onload = () => {
+      const k = Math.min(1, 800 / Math.max(image.width, image.height)), c = document.createElement('canvas');
+      c.width = image.width * k; c.height = image.height * k;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(image, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.7));
+    };
+    image.onerror = () => { URL.revokeObjectURL(url); ko(new Error('Image illisible. Choisissez un fichier JPEG ou PNG.')); };
+    image.src = url;
+  });
+}
+
+// Chaque écran renvoie [titre, sous-titre, éléments].
+const V = {
+  pays: () => ['Choisissez votre pays', 'Étape 1 sur 3', Object.keys(REF.lieux).map((pays) => btn(pays, () => go('ville', { pays })))],
+  ville: ({ pays }) => ['Choisissez votre ville', `Étape 2 sur 3 · ${pays}`, [
+    ...Object.keys(REF.lieux[pays]).map((ville) => btn(ville, () => go('quartier', { pays, ville }))),
+    saisieLibre('Autre ville', (ville) => go('quartier', { pays, ville }))]],
+  quartier: ({ pays, ville }) => {
+    const fixer = (quartier) => { lieu = { pays, ville, quartier }; ecrire('tounka-lieu', lieu); racine('accueil'); };
+    return ['Choisissez votre quartier', `Étape 3 sur 3 · ${ville}`, [...(REF.lieux[pays][ville] || []).map((q) => btn(q, () => fixer(q))), saisieLibre('Autre quartier', fixer)]];
+  },
+
+  accueil: () => {
+    const grille = h('div', { class: 'grid' }, REF.metiers.map((m) => btn(m, () => go('liste', { m }))));
+    const q = saisir('q', '', { type: 'search', placeholder: 'Ex. : carreleur, porte, Akpakpa', maxlength: 60 });
+    const res = h('div', { class: 'col' });
+    let attente, n = 0;
+    const montrerMetiers = () => res.replaceChildren(h('h2', {}, 'Nos métiers'), grille);
+    q.oninput = () => {
+      clearTimeout(attente); const mien = ++n;
+      if (!q.value.trim()) return montrerMetiers();
+      attente = setTimeout(async () => {
+        try {
+          const { profils } = await api('/profils?' + filtres({ q: q.value.trim() }));
+          if (mien === n) res.replaceChildren(...(profils.length ? profils.map(fiche) : [vide('Aucun résultat. Essayez un autre mot.')]));
+        } catch (e) { if (mien === n) res.replaceChildren(vide(e.message)); }
+      }, 300);
+    };
+    montrerMetiers();
+    return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [btn('Changer de lieu', () => go('pays')), champ('Rechercher', q), res]];
+  },
+
+  liste: async ({ m, page = 0 }) => {
+    const { profils, suite } = await api('/profils?' + filtres({ type: 'artisan', metier: m, page }));
+    return [m, 'Les plus proches de vous en premier', [
+      ...(profils.length ? profils.map(fiche) : [vide('Aucun profil pour ce métier.'), btn('Créer un profil', () => go('edit'), 'primary')]),
+      suite && btn('Voir plus', () => go('liste', { m, page: page + 1 }))]];
+  },
+
+  boutique: async ({ page = 0 }) => {
+    const { profils, suite } = await api('/profils?' + filtres({ type: 'vendeur', page }));
+    const articles = profils.flatMap((p) => p.offres.map((o) => h('div', { class: 'card' },
+      h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)), h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
+      p.aMoi ? null : btn('Commander', () => go('demande', { id: p.id, objet: o.n }), 'primary'))));
+    return ['Matériel et accessoires', 'Articles des vendeurs', [...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
+  },
+
+  profil: async ({ id }) => {
+    const p = await api('/profils/' + id);
+    const st = statut();
+    const motif = saisir('motif', '', { maxlength: 300 });
+    return [p.nom, `${p.metier} · ${p.quartier}, ${p.ville}, ${p.pays}`, [
+      p.photo && h('img', { class: 'photo', src: p.photo, alt: 'Réalisation de ' + p.nom }),
+      p.description && h('p', { class: 'card' }, p.description),
+      h('h2', {}, p.type === 'vendeur' ? 'Articles' : 'Prestations'),
+      ...p.offres.map((o) => h('div', { class: 'card' }, h('span', {}, o.n), h('span', { class: 'price' }, prix(o.p)))),
+      contact(p.tel),
+      !p.aMoi && btn(p.type === 'vendeur' ? 'Passer une commande' : 'Demander un devis', () => go('demande', { id }), 'primary'),
+      p.aMoi && btn('Modifier ce profil', () => go('edit', { id })),
+      (p.aMoi || session?.utilisateur.admin) && aConfirmer('Supprimer ce profil', st, async () => { await api('/profils/' + id, 'DELETE'); racine('compte'); }),
+      !p.aMoi && session && h('div', { class: 'card' }, champ('Signaler un problème', motif),
+        action('Envoyer le signalement', st, async () => { await api('/signalements', 'POST', { profilId: id, motif: motif.value }); st.textContent = 'Signalement envoyé.'; motif.value = ''; }, '')),
+      st]];
+  },
+
+  demande: async ({ id, objet }) => {
+    if (!session) return V.connexion();
+    const p = await api('/profils/' + id);
+    const t = zone('message', objet ? `Je souhaite commander : ${objet}. Quantité : ` : '', 6), st = statut();
+    return [objet ? 'Commande' : 'Demande de devis', 'À : ' + p.nom, [champ('Votre besoin', t),
+      action('Envoyer la demande', st, async () => { await api('/demandes', 'POST', { profilId: id, message: t.value }); racine('compte'); }), st]];
+  },
+
+  connexion: () => {
+    const nom = saisir('nom', '', { autocomplete: 'name', maxlength: 60 });
+    const tel = saisir('tel', '', { type: 'tel', autocomplete: 'tel', placeholder: '229 01 …' });
+    const mdp = saisir('mdp', '', { type: 'password', autocomplete: 'current-password', maxlength: 100 });
+    const st = statut();
+    const entrer = async (chemin) => {
+      session = await api('/auth/' + chemin, 'POST', { nom: nom.value, tel: tel.value, motDePasse: mdp.value });
+      ecrire('tounka-session', session);
+      if (stack[stack.length - 1].v === 'connexion') racine('compte'); else rendre();
+    };
+    return ['Mon compte', 'Connectez-vous ou créez un compte', [
+      champ('Téléphone avec indicatif', tel), champ('Mot de passe (8 caractères minimum)', mdp),
+      action('Se connecter', st, () => entrer('connexion')),
+      h('h2', {}, 'Nouveau ?'), champ('Votre nom', nom), action('Créer mon compte', st, () => entrer('inscription'), ''), st]];
+  },
+
+  compte: async () => {
+    if (!session) return V.connexion();
+    const [miens, demandes, signalements] = await Promise.all([
+      api('/profils?miens=1'), api('/demandes'), session.utilisateur.admin ? api('/signalements') : []]);
+    const st = statut();
+    const carte = (d, recue) => h('div', { class: 'card' },
+      h('strong', {}, recue ? `De ${d.client} pour ${d.profil}` : 'À ' + d.profil),
+      h('span', { class: 'tag' }, d.statut), h('span', {}, d.message), h('span', { class: 'mute' }, d.cree_le + ' (UTC)'),
+      contact(recue ? d.telClient : d.telProfil),
+      recue && d.statut !== 'terminée' && h('div', { class: 'row' }, ['acceptée', 'refusée', 'terminée'].map((s) =>
+        action('Marquer ' + s, st, async () => { await api('/demandes/' + d.id, 'PATCH', { statut: s }); rendre(); }, ''))));
+    return ['Mon compte', session.utilisateur.nom, [
+      btn('Créer un profil', () => go('edit'), 'primary'),
+      h('h2', {}, 'Mes profils'), ...(miens.profils.length ? miens.profils.map(fiche) : [vide('Aucun profil créé.')]),
+      h('h2', {}, 'Demandes reçues'), ...(demandes.recues.length ? demandes.recues.map((d) => carte(d, true)) : [vide('Aucune demande reçue.')]),
+      h('h2', {}, 'Demandes envoyées'), ...(demandes.envoyees.length ? demandes.envoyees.map((d) => carte(d, false)) : [vide('Aucune demande envoyée.')]),
+      session.utilisateur.admin && h('h2', {}, 'Signalements'),
+      ...signalements.map((s) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: s.profilId }) }, h('strong', {}, s.profil), h('span', {}, s.motif))),
+      st,
+      btn('Se déconnecter', async () => { await api('/auth/deconnexion', 'POST').catch(() => {}); session = null; ecrire('tounka-session', null); racine('accueil'); })]];
+  },
+
+  edit: async ({ id }) => {
+    if (!session) return V.connexion();
+    const v = id ? await api('/profils/' + id) : { type: 'artisan', nom: '', metier: REF.metiers[0], pays: 'Bénin', ville: '', quartier: '', ...lieu, tel: session.utilisateur.tel, description: '', offres: [], photo: '' };
+    const type = choix('type', [['artisan', 'Artisan'], ['vendeur', 'Vendeur de matériel']], v.type);
+    const nom = saisir('nom', v.nom, { maxlength: 80 });
+    const metier = choix('metier', REF.metiers.map((m) => [m, m]), v.metier);
+    const pays = choix('pays', Object.keys(REF.lieux).map((m) => [m, m]), v.pays);
+    const ville = saisir('ville', v.ville, { maxlength: 60 }), quartier = saisir('quartier', v.quartier, { maxlength: 60 });
+    const tel = saisir('tel', v.tel, { type: 'tel' });
+    const description = zone('description', v.description, 3);
+    const offres = zone('offres', v.offres.map((o) => (o.p ? `${o.n} ; ${o.p}` : o.n)).join('\n'));
+    const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
+    const st = statut();
+    let photo = v.photo || '', preparation = Promise.resolve();
+    fichier.onchange = () => {
+      if (!fichier.files[0]) return;
+      preparation = reduirePhoto(fichier.files[0]).then((p) => { photo = p; st.textContent = 'Photo prête.'; }, (e) => { st.textContent = e.message; });
+    };
+    const enregistrer = async () => {
+      await preparation;
+      const corps = { type: type.value, nom: nom.value, metier: metier.value, pays: pays.value, ville: ville.value, quartier: quartier.value, tel: tel.value, description: description.value, photo,
+        offres: offres.value.split('\n').map((l) => l.split(';')).filter((l) => l[0].trim()).map((l) => ({ n: l[0].trim(), p: (l[1] || '').trim().replace(/\s*FCFA$/i, '') })) };
+      const p = await api(id ? '/profils/' + id : '/profils', id ? 'PUT' : 'POST', corps);
+      stack = [{ v: 'compte' }, { v: 'profil', id: p.id }]; rendre();
+    };
+    return [id ? 'Modifier le profil' : 'Créer un profil', 'Présentez vos prestations ou articles', [
+      champ('Je suis', type), champ('Nom ou nom de l’atelier', nom), champ('Métier concerné', metier), champ('Pays', pays), champ('Ville', ville), champ('Quartier', quartier),
+      champ('Téléphone / WhatsApp avec indicatif', tel), champ('Description', description), champ('Prestations ou articles (un par ligne : nom ; prix en FCFA)', offres),
+      champ('Photo d’une réalisation', fichier), action('Enregistrer le profil', st, enregistrer), st]];
+  }
+};
+
+async function rendre() {
+  const mien = ++tour, ecran = stack[stack.length - 1], base = stack[0].v;
+  $('back').hidden = stack.length < 2;
+  $('nav').replaceChildren(...[['accueil', 'Accueil'], ['boutique', 'Boutique'], ['edit', 'Publier'], ['compte', 'Mon compte']].map(([v, n]) => {
+    const b = btn(n, () => racine(v)); if (base === v) b.setAttribute('aria-current', 'page'); return b;
+  }));
+  $('main').replaceChildren(vide('Chargement…'));
+  let resultat;
+  try { resultat = await V[ecran.v](ecran); }
+  catch (e) { resultat = ['Un problème est survenu', '', [vide(e.message), btn('Réessayer', rendre, 'primary')]]; }
+  if (mien !== tour) return;
+  const [titre, sous, elements] = resultat;
+  $('title').textContent = titre; $('sub').textContent = sous;
+  $('main').replaceChildren(...elements.filter(Boolean));
+  scrollTo(0, 0);
+}
+$('back').onclick = () => { stack.pop(); rendre(); };
+(async function demarrer() {
+  try { REF = await api('/references'); } catch (e) { $('main').replaceChildren(vide(e.message), btn('Réessayer', demarrer, 'primary')); return; }
+  rendre();
+})();
