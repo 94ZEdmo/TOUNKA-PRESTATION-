@@ -8,6 +8,15 @@ let session = lire('tounka-session');
 let stack = [{ v: lieu ? 'accueil' : 'pays' }];
 let tour = 0;
 
+// --- BANDEAUX MODIFIABLES PAR L'ADMIN ---
+let bandeaux = lire('tounka-bandeaux') || {
+  accueil: "🔥 TOUNKA PRESTATION • Trouvez le meilleur artisan près de chez vous • Carreleur • Plombier • Électricien • Menuisier • Livraison rapide à Cotonou, Calavi, Porto-Novo •",
+  boutique: "🛒 BOUTIQUE TOUNKA • Ciment • Fer • Portes • Peinture • Matériel pro à petit prix • Commandez sur WhatsApp •"
+};
+const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
+function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
+function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
+
 async function api(chemin, methode = 'GET', corps) {
   let r;
   try {
@@ -43,7 +52,6 @@ const prix = (p) => (p ? p + ' FCFA' : 'Sur devis');
 const go = (v, a) => { stack.push({ v, ...a }); rendre(); };
 const racine = (v) => { stack = [{ v }]; rendre(); };
 
-// Bouton qui lance une action serveur, bloque le double clic et affiche l'erreur.
 function action(texte, st, f, classe = 'primary') {
   const b = btn(texte, async () => {
     b.disabled = true; st.textContent = '';
@@ -114,7 +122,7 @@ const V = {
       }, 300);
     };
     montrerMetiers();
-    return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [btn('Changer de lieu', () => go('pays')), champ('Rechercher', q), res]];
+    return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [bandeauAccueil(), btn('Changer de lieu', () => go('pays')), champ('Rechercher', q), res]];
   },
 
   liste: async ({ m, page = 0 }) => {
@@ -129,7 +137,7 @@ const V = {
     const articles = profils.flatMap((p) => p.offres.map((o) => h('div', { class: 'card' },
       h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)), h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
       p.aMoi ? null : btn('Commander', () => go('demande', { id: p.id, objet: o.n }), 'primary'))));
-    return ['Matériel et accessoires', 'Articles des vendeurs', [...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
+    return ['Matériel et accessoires', 'Articles des vendeurs', [bandeauBoutique(), ...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
   },
 
   profil: async ({ id }) => {
@@ -186,6 +194,14 @@ const V = {
       recue && d.statut !== 'terminée' && h('div', { class: 'row' }, ['acceptée', 'refusée', 'terminée'].map((s) =>
         action('Marquer ' + s, st, async () => { await api('/demandes/' + d.id, 'PATCH', { statut: s }); rendre(); }, ''))));
     return ['Mon compte', session.utilisateur.nom, [
+      session.utilisateur.admin && h('div', { class: 'card' }, h('h2', {}, '🎛️ Mes Bandeaux - C’est toi qui modifies'),
+        champ('Bandeau Accueil (texte qui défile)', zone('b-accueil', bandeaux.accueil, 3)),
+        champ('Bandeau Boutique (texte qui défile)', zone('b-boutique', bandeaux.boutique, 3)),
+        btn('Enregistrer mes bandeaux', () => {
+          bandeaux.accueil = document.getElementById('b-accueil').value;
+          bandeaux.boutique = document.getElementById('b-boutique').value;
+          sauverBandeaux(); alert('Bandeaux enregistrés !'); rendre();
+        }, 'primary')),
       btn('Créer un profil', () => go('edit'), 'primary'),
       h('h2', {}, 'Mes profils'), ...(miens.profils.length ? miens.profils.map(fiche) : [vide('Aucun profil créé.')]),
       h('h2', {}, 'Demandes reçues'), ...(demandes.recues.length ? demandes.recues.map((d) => carte(d, true)) : [vide('Aucune demande reçue.')]),
