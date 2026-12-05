@@ -1,0 +1,8 @@
+{
+  "name": "tounka-prestation",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node backend/server.js", "test": "node --test test/api.test.js" }
+}
