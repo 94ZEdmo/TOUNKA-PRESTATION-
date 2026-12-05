@@ -3,15 +3,15 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { db } from "./backend/db.js";
-import { METIERS, LIEUX } from "./backend/donnees.js";
+import { db } from "./db.js";
+import { METIERS, LIEUX } from "./donnees.js";
 import {
   hacher,
   verifier,
   nouveauJeton,
   empreinte,
   tropDeRequetes,
-} from "./backend/securite.js";
+} from "./securite.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
