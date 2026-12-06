@@ -4,5 +4,8 @@
   "type": "module",
   "private": true,
   "engines": { "node": ">=22.13" },
-  "scripts": { "start": "node backend/server.js", "test": "node --test test/api.test.js" }
+  "scripts": { "start": "node backend/server.js", "test": "node --test test/api.test.js" },
+  "dependencies": {
+    "@libsql/client": "^0.14.0"
+  }
 }
