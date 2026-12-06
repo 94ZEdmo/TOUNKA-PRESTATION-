@@ -230,7 +230,7 @@ route("GET", "/api/profils", {}, ({ params, u }) => {
   );
   const lignes = db
     .prepare(
-      `SELECT id, proprietaire_id, type, nom, metier, pays, ville, quartier, tel, description, offres, recherche FROM profils ${conditions.length ? "WHERE " + conditions.join(" AND ") : ""} ORDER BY (pays = ?) * 4 + (ville = ?) * 2 + (quartier = ?) DESC, maj_le DESC LIMIT 51 OFFSET ?`
+      `SELECT id, proprietaire_id, type, nom, metier, pays, ville, quartier, tel, description, offres, photo, recherche FROM profils ${conditions.length ? "WHERE " + conditions.join(" AND ") : ""} ORDER BY (pays = ?) * 4 + (ville = ?) * 2 + (quartier = ?) DESC, maj_le DESC LIMIT 51 OFFSET ?`
     )
     .all(
       ...valeurs,
