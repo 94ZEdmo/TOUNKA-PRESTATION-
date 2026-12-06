@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHEMIN_DB = process.env.DB_PATH || join(racine, 'data', 'tounka.db');
+mkdirSync(dirname(CHEMIN_DB), { recursive: true });
 
 let db;
 
@@ -31,7 +32,6 @@ if (process.env.TURSO_DATABASE_URL) {
     exec: (sql) => { client.executeSync(sql); client.sync().catch(()=>{}); },
   };
 } else {
-  mkdirSync(dirname(CHEMIN_DB), { recursive: true });
   db = new DatabaseSync(CHEMIN_DB);
   db.exec(`PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;`);
 }
