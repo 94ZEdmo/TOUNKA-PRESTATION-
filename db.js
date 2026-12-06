@@ -1,8 +1,9 @@
-// Base de données TOUNKA - Locale OU Turso cloud direct (sans sync)
+// Base de données TOUNKA - Turso direct via pont sync (compatible 0.15.x)
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CHEMIN_DB = process.env.DB_PATH || join(racine, 'data', 'tounka.db');
@@ -11,22 +12,51 @@ mkdirSync(dirname(CHEMIN_DB), { recursive: true });
 let db;
 
 if (process.env.TURSO_DATABASE_URL) {
-  const { createClient } = await import('@libsql/client');
-  const client = createClient({
-    url: process.env.TURSO_DATABASE_URL.trim(),
-    authToken: (process.env.TURSO_AUTH_TOKEN || '').trim(),
-  });
-  console.log('TURSO MODE DIRECT OK');
+  const TURSO_URL = process.env.TURSO_DATABASE_URL.trim();
+  const TURSO_TOKEN = (process.env.TURSO_AUTH_TOKEN || '').trim();
+
+  const helper = join(dirname(fileURLToPath(import.meta.url)), 'turso-helper.mjs');
+  writeFileSync(helper, `
+import { createClient } from '@libsql/client';
+const client = createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN });
+const sql = process.env.TURSO_SQL;
+const args = JSON.parse(process.env.TURSO_ARGS || '[]');
+try {
+  const r = await client.execute({ sql, args });
+  console.log(JSON.stringify({ rows: r.rows, lastInsertRowid: r.lastInsertRowid?.toString() || '0', rowsAffected: r.rowsAffected || 0 }));
+} catch(e) {
+  console.log(JSON.stringify({ error: e.message }));
+  process.exit(1);
+}
+`);
+
+  function appelTurso(sql, args) {
+    try {
+      const out = execFileSync(process.execPath, [helper], {
+        env: { ...process.env, TURSO_URL, TURSO_TOKEN, TURSO_SQL: sql, TURSO_ARGS: JSON.stringify(args || []) },
+        encoding: 'utf8',
+        timeout: 15000,
+        maxBuffer: 10 * 1024 * 1024,
+      });
+      const data = JSON.parse(out.trim().split('\n').pop());
+      if (data.error) throw new Error(data.error);
+      return data;
+    } catch (e) {
+      throw new Error('TURSO: ' + (e.message || 'erreur'));
+    }
+  }
+
+  console.log('TURSO MODE DIRECT OK - via pont sync');
   db = {
     prepare: (sql) => ({
-      get: (...args) => client.executeSync({ sql, args }).rows[0],
-      all: (...args) => client.executeSync({ sql, args }).rows,
+      get: (...args) => appelTurso(sql, args).rows[0],
+      all: (...args) => appelTurso(sql, args).rows,
       run: (...args) => {
-        const r = client.executeSync({ sql, args });
+        const r = appelTurso(sql, args);
         return { lastInsertRowid: Number(r.lastInsertRowid || 0), changes: r.rowsAffected };
       },
     }),
-    exec: (sql) => { client.executeSync(sql); },
+    exec: (sql) => { appelTurso(sql, []); },
   };
 } else {
   db = new DatabaseSync(CHEMIN_DB);
