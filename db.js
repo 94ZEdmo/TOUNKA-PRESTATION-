@@ -1,4 +1,4 @@
-// Base de données TOUNKA - Locale OU Turso cloud (ne s'efface plus sur Render)
+// Base de données TOUNKA - Locale OU Turso cloud direct (sans sync)
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -13,23 +13,20 @@ let db;
 if (process.env.TURSO_DATABASE_URL) {
   const { createClient } = await import('@libsql/client');
   const client = createClient({
-    url: `file:${CHEMIN_DB}`,
-    syncUrl: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-    syncInterval: 60,
+    url: process.env.TURSO_DATABASE_URL.trim(),
+    authToken: (process.env.TURSO_AUTH_TOKEN || '').trim(),
   });
-  await client.sync();
+  console.log('TURSO MODE DIRECT OK');
   db = {
     prepare: (sql) => ({
       get: (...args) => client.executeSync({ sql, args }).rows[0],
       all: (...args) => client.executeSync({ sql, args }).rows,
       run: (...args) => {
         const r = client.executeSync({ sql, args });
-        client.sync().catch(()=>{});
         return { lastInsertRowid: Number(r.lastInsertRowid || 0), changes: r.rowsAffected };
       },
     }),
-    exec: (sql) => { client.executeSync(sql); client.sync().catch(()=>{}); },
+    exec: (sql) => { client.executeSync(sql); },
   };
 } else {
   db = new DatabaseSync(CHEMIN_DB);
