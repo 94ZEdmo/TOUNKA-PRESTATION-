@@ -2,18 +2,16 @@
 // Front-end TOUNKA PRESTATION. Tout texte saisi est inséré comme texte, jamais comme HTML.
 let REF = { metiers: [], lieux: {} };
 const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage bloqué */ } };
+const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let lieu = lire('tounka-lieu');
 let session = lire('tounka-session');
 let stack = [{ v: lieu ? 'accueil' : 'pays' }];
 let tour = 0;
-const COMMISSION = 0.05; // 5% pour TOUNKA
+const COMMISSION = 0.05;
 
-// --- COMMANDES PI VIA PLATEFORME ---
 let commandesPi = lire('tounka-commandes-pi') || [];
 const sauverCommandesPi = () => ecrire('tounka-commandes-pi', commandesPi);
 
-// --- BANDEAUX MODIFIABLES PAR L'ADMIN ---
 let bandeaux = lire('tounka-bandeaux') || {
   accueil: "🔥 TOUNKA PRESTATION • Trouvez le meilleur artisan près de chez vous • Carreleur • Plombier • Électricien • Menuisier • Livraison rapide à Cotonou, Calavi, Porto-Novo •",
   boutique: "🛒 BOUTIQUE TOUNKA • Ciment • Fer • Portes • Peinture • Matériel pro à petit prix • Commandez sur WhatsApp • Paiement en Pi sécurisé •"
@@ -22,7 +20,6 @@ const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
 function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
 function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
 
-// --- PI NETWORK - VRAI PAIEMENT VIA SERVEUR ---
 function estDansPi(){ return typeof window.Pi !== 'undefined' && window.Pi; }
 async function seConnecterAvecPi(st){
   if(!estDansPi()){ st.textContent = 'Ouvre TOUNKA dans Pi Browser pour te connecter avec Pi.'; return; }
@@ -126,9 +123,8 @@ function aConfirmer(texte, st, f) {
 function filtres(extra) {
   return new URLSearchParams({ ...(lieu || {}), ...extra }).toString();
 }
-// Carte profil AVEC PHOTO - c'est ce que le client voit
 const fiche = (p) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: p.id }) },
-  p.photo ? h('img', { class: 'photo', src: p.photo, alt: 'Photo de ' + p.nom }) : null,
+  (p.offres?.[0]?.photo || p.photo) ? h('img', { class: 'photo', src: p.offres?.[0]?.photo || p.photo, alt: 'Photo de ' + p.nom }) : null,
   h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.type === 'vendeur' ? 'Vendeur · ' : ''}${p.metier} · ${p.quartier}, ${p.ville}`),
   p.description ? h('span', { class: 'mute' }, p.description.slice(0, 80)) : null);
 const contact = (tel) => h('a', { class: 'link', href: 'https://wa.me/' + tel, target: '_blank', rel: 'noopener' }, 'WhatsApp +' + tel);
@@ -153,7 +149,6 @@ function reduirePhoto(fichier) {
   });
 }
 
-// Chaque écran renvoie [titre, sous-titre, éléments].
 const V = {
   pays: () => ['Choisissez votre pays', 'Étape 1 sur 3', Object.keys(REF.lieux).map((pays) => btn(pays, () => go('ville', { pays })))],
   ville: ({ pays }) => ['Choisissez votre ville', `Étape 2 sur 3 · ${pays}`, [
@@ -183,6 +178,8 @@ const V = {
     montrerMetiers();
     return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [
       bandeauAccueil(),
+      btn('🤖 Demander à l’IA TOUNKA - Trouve-moi un artisan', () => go('ia'), 'primary'),
+      session?.utilisateur?.admin && btn('🎛️ Interface Admin', () => go('admin'), ''),
       btn('Changer de lieu', () => go('pays')),
       h('h2', {}, 'Voir les profils publiés'),
       h('div', { class: 'row' }, [
@@ -193,6 +190,47 @@ const V = {
       champ('Rechercher', q), res]];
   },
 
+  ia: () => {
+    const input = saisir('ia-q', '', { placeholder: 'Ex: mon frigo ne marche plus, je veux un photographe...', maxlength: 200 });
+    const res = h('div', { class: 'col' });
+    const st = statut();
+    const demander = async () => {
+      if (!input.value.trim()) { st.textContent = 'Dis-moi ce que tu cherches.'; return; }
+      st.textContent = 'L’IA TOUNKA réfléchit...';
+      try {
+        const d = await api('/ia/recommander', 'POST', { message: input.value });
+        res.replaceChildren(
+          h('p', { class: 'card' }, d.reponse),
+          ...(d.profils.length ? d.profils.map(fiche) : [vide('Aucun profil pour ce métier pour le moment.')])
+        );
+        st.textContent = '';
+      } catch (e) { st.textContent = e.message; }
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') demander(); };
+    return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
+  },
+
+  admin: async () => {
+    if (!session?.utilisateur?.admin) return ['Accès refusé', '', [vide('Réservé à l’administrateur.')]];
+    const stats = await api('/admin/stats');
+    const users = await api('/admin/utilisateurs');
+    const st = statut();
+    return ['🎛️ Interface Admin', 'Tableau de bord TOUNKA', [
+      h('div', { class: 'card' },
+        h('strong', {}, 'Utilisateurs : ' + stats.nbUtilisateurs),
+        h('span', {}, 'Profils : ' + stats.nbProfils),
+        h('span', {}, 'Demandes : ' + stats.nbDemandes),
+        h('span', {}, 'Signalements : ' + stats.nbSignalements),
+        h('span', {}, 'Commandes Pi : ' + stats.nbCommandes + ' | Total Pi : ' + stats.ca + ' Pi')
+      ),
+      h('h2', {}, 'Tous les utilisateurs'),
+      ...users.map(u => h('div', { class: 'card' }, h('strong', {}, u.nom), h('span', { class: 'mute' }, '+' + u.tel + (u.admin ? ' - ADMIN' : '')))),
+      st,
+      btn('Voir les signalements', () => go('compte'), ''),
+      btn('Voir mes commandes Pi', () => go('compte'), 'primary')
+    ]];
+  },
+
   liste: async ({ m, page = 0 }) => {
     const { profils, suite } = await api('/profils?' + filtres({ type: 'artisan', metier: m, page }));
     return [m, 'Les plus proches de vous en premier', [
@@ -200,7 +238,6 @@ const V = {
       suite && btn('Voir plus', () => go('liste', { m, page: page + 1 }))]];
   },
 
-  // NOUVEAU : TOUS LES ARTISANS - sans filtre de lieu, le client voit tout
   'tous-artisans': async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?type=artisan&page=' + page);
     return ['Tous les Artisans', 'Tous les artisans qui ont publié leur profil', [
@@ -208,12 +245,11 @@ const V = {
       suite && btn('Voir plus', () => go('tous-artisans', { page: page + 1 }))]];
   },
 
-  // NOUVEAU : TOUS LES VENDEURS
   'tous-vendeurs': async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?type=vendeur&page=' + page);
     return ['Tous les Vendeurs', 'Tous les vendeurs qui ont publié leur profil', [
       ...(profils.length ? profils.map((p) => h('button', { type: 'button', class: 'card', onclick: () => go('profil', { id: p.id }) },
-        p.photo ? h('img', { class: 'photo', src: p.photo, alt: p.nom }) : null,
+        (p.offres?.[0]?.photo || p.photo) ? h('img', { class: 'photo', src: p.offres?.[0]?.photo || p.photo, alt: p.nom }) : null,
         h('strong', {}, p.nom), h('span', { class: 'mute' }, `${p.metier} · ${p.quartier}, ${p.ville}`),
         h('span', { class: 'mute' }, (p.offres.length || 0) + ' article(s) en boutique')
       )) : [vide('Aucun vendeur pour le moment.')]),
@@ -225,8 +261,9 @@ const V = {
     const stB = statut();
     const articles = profils.flatMap((p) => p.offres.map((o) => {
       const articlePi = { n: o.n, prixPi: 1 };
+      const photoArticle = o.photo || p.photo;
       return h('div', { class: 'card' },
-        p.photo ? h('img', { class: 'photo', src: p.photo, alt: o.n }) : h('p', { class: 'mute' }, '📦 Pas de photo - Le vendeur doit ajouter une photo'),
+        photoArticle ? h('img', { class: 'photo', src: photoArticle, alt: o.n }) : h('p', { class: 'mute' }, '📦 Pas de photo - Le vendeur doit ajouter une photo'),
         h('strong', {}, o.n), h('span', { class: 'price' }, prix(o.p)),
         h('span', { class: 'mute' }, `${p.nom} · ${p.quartier}, ${p.ville}`),
         contact(p.tel),
@@ -247,7 +284,9 @@ const V = {
       p.photo && h('img', { class: 'photo', src: p.photo, alt: 'Réalisation de ' + p.nom }),
       p.description && h('p', { class: 'card' }, p.description),
       h('h2', {}, p.type === 'vendeur' ? 'Articles' : 'Prestations'),
-      ...p.offres.map((o) => h('div', { class: 'card' }, h('span', {}, o.n), h('span', { class: 'price' }, prix(o.p)), contact(p.tel), btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi({ n: o.n, prixPi: 1 }, p, st), ''))),
+      ...p.offres.map((o) => h('div', { class: 'card' },
+        (o.photo || p.photo) ? h('img', { class: 'photo', src: o.photo || p.photo, alt: o.n }) : null,
+        h('span', {}, o.n), h('span', { class: 'price' }, prix(o.p)), contact(p.tel), btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi({ n: o.n, prixPi: 1 }, p, st), ''))),
       contact(p.tel),
       !p.aMoi && btn(p.type === 'vendeur' ? 'Passer une commande' : 'Demander un devis', () => go('demande', { id }), 'primary'),
       p.aMoi && btn('Modifier ce profil', () => go('edit', { id })),
@@ -349,25 +388,60 @@ const V = {
     const ville = saisir('ville', v.ville, { maxlength: 60 }), quartier = saisir('quartier', v.quartier, { maxlength: 60 });
     const tel = saisir('tel', v.tel, { type: 'tel' });
     const description = zone('description', v.description, 3);
-    const offres = zone('offres', v.offres.map((o) => (o.p ? `${o.n} ; ${o.p}` : o.n)).join('\n'));
-    const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
     const st = statut();
-    let photo = v.photo || '', preparation = Promise.resolve();
-    fichier.onchange = () => {
-      if (!fichier.files[0]) return;
-      preparation = reduirePhoto(fichier.files[0]).then((p) => { photo = p; st.textContent = 'Photo prête.'; }, (e) => { st.textContent = e.message; });
+
+    // --- ARTICLES AVEC PHOTO PAR ARTICLE ---
+    let articles = (v.offres && v.offres.length ? v.offres : [{ n: '', p: '', photo: '' }]).map(o => ({ n: o.n || '', p: o.p || '', photo: o.photo || '' }));
+    const zoneArticles = h('div', { class: 'col' });
+    const dessinerArticles = () => {
+      zoneArticles.replaceChildren(...articles.map((a, i) => {
+        const inputNom = saisir('art-nom-' + i, a.n, { maxlength: 100, placeholder: 'Nom article ex: Porte en fer' });
+        const inputPrix = saisir('art-prix-' + i, a.p, { maxlength: 20, placeholder: 'Prix ex: 45000' });
+        const apercu = h('div', {});
+        if (a.photo) apercu.append(h('img', { class: 'photo', src: a.photo, alt: 'Photo article' }));
+        const inputPhoto = h('input', { type: 'file', accept: 'image/*' });
+        inputNom.oninput = () => { articles[i].n = inputNom.value; };
+        inputPrix.oninput = () => { articles[i].p = inputPrix.value; };
+        inputPhoto.onchange = async () => {
+          if (!inputPhoto.files[0]) return;
+          try { const p = await reduirePhoto(inputPhoto.files[0]); articles[i].photo = p; apercu.replaceChildren(h('img', { class: 'photo', src: p, alt: 'Photo article' })); st.textContent = 'Photo article ' + (i+1) + ' prête.'; }
+          catch (e) { st.textContent = e.message; }
+        };
+        return h('div', { class: 'card' },
+          h('strong', {}, 'Article ' + (i+1)),
+          apercu,
+          champ('Nom de l’article', inputNom),
+          champ('Prix en FCFA', inputPrix),
+          champ('Photo de CET article', inputPhoto),
+          articles.length > 1 ? btn('❌ Supprimer cet article', () => { articles.splice(i, 1); dessinerArticles(); }) : null
+        );
+      }));
     };
+    dessinerArticles();
+    const btnAjouter = btn('➕ + Ajouter un autre article avec sa photo', () => { if (articles.length >= 40) { st.textContent = '40 articles maximum.'; return; } articles.push({ n: '', p: '', photo: '' }); dessinerArticles(); }, 'primary');
+
+    // Photo principale du profil (toujours gardée pour artisan)
+    const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
+    let photo = v.photo || '';
+    fichier.onchange = async () => {
+      if (!fichier.files[0]) return;
+      try { photo = await reduirePhoto(fichier.files[0]); st.textContent = 'Photo profil prête.'; } catch (e) { st.textContent = e.message; }
+    };
+
     const enregistrer = async () => {
-      await preparation;
-      const corps = { type: type.value, nom: nom.value, metier: metier.value, pays: pays.value, ville: ville.value, quartier: quartier.value, tel: tel.value, description: description.value, photo,
-        offres: offres.value.split('\n').map((l) => l.split(';')).filter((l) => l[0].trim()).map((l) => ({ n: l[0].trim(), p: (l[1] || '').trim().replace(/\s*FCFA$/i, '') })) };
+      const offres = articles.filter(a => a.n.trim()).map(a => ({ n: a.n.trim(), p: (a.p || '').trim().replace(/\s*FCFA$/i, ''), photo: a.photo || '' }));
+      const corps = { type: type.value, nom: nom.value, metier: metier.value, pays: pays.value, ville: ville.value, quartier: quartier.value, tel: tel.value, description: description.value, photo, offres };
       const p = await api(id ? '/profils/' + id : '/profils', id ? 'PUT' : 'POST', corps);
       stack = [{ v: 'compte' }, { v: 'profil', id: p.id }]; rendre();
     };
     return [id ? 'Modifier le profil' : 'Créer un profil', 'Présentez vos prestations ou articles', [
       champ('Je suis', type), champ('Nom ou nom de l’atelier', nom), champ('Métier concerné', metier), champ('Pays', pays), champ('Ville', ville), champ('Quartier', quartier),
-      champ('Téléphone / WhatsApp avec indicatif', tel), champ('Description', description), champ('Prestations ou articles (un par ligne : nom ; prix en FCFA)', offres),
-      champ('Photo d’une réalisation', fichier), action('Enregistrer le profil', st, enregistrer), st]];
+      champ('Téléphone / WhatsApp avec indicatif', tel), champ('Description', description),
+      h('h2', {}, 'Mes articles - Chaque article avec SA photo'),
+      h('p', { class: 'mute' }, 'Pour chaque article : écris le nom, le prix, et choisis SA photo. Clique sur + Ajouter pour un nouvel article.'),
+      zoneArticles, btnAjouter,
+      champ('Photo principale du profil (photo de l’atelier)', fichier),
+      action('Enregistrer le profil', st, enregistrer), st]];
   }
 };
 
