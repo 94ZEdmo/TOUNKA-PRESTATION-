@@ -40,6 +40,9 @@ const FICHIERS = {
   "/": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
   "/style.css": ["style.css", "text/css"],
+  "/logo.png": ["logo.png", "image/png"],
+  "/logo.jpg": ["logo.jpg", "image/jpeg"],
+  "/favicon.ico": ["logo.png", "image/png"],
   "/manifest.webmanifest": [
     "manifest.webmanifest",
     "application/manifest+json",
@@ -494,9 +497,10 @@ export const serveur = createServer(async (req, res) => {
       if (!f || req.method !== "GET")
         return repondre(res, 404, { erreur: "Page introuvable." });
       const contenu = await readFile(join(FRONT, f[0]));
+      const estImage = f[1].startsWith("image/");
       res.writeHead(200, {
         ...SECURITE,
-        "Content-Type": `${f[1]}; charset=utf-8`,
+        "Content-Type": estImage ? f[1] : `${f[1]}; charset=utf-8`,
         "Cache-Control": "no-cache",
       });
       return res.end(contenu);
