@@ -62,3 +62,10 @@ body{margin:0}
 
 /* --- NOUVEAU : INPUT FILE PHOTO ARTICLE --- */
 input[type="file"]{padding:8px;background:var(--soft);border-style:dashed}
+
+/* --- LOGO TOUNKA TRES GRAND --- */
+header{padding-bottom:12px}
+header .top{flex-direction:column;gap:10px;justify-content:center;min-height:auto}
+header .top .ghost{align-self:flex-end;margin-top:-6px}
+.brand{width:100%;display:flex;justify-content:center}
+.logo-app{width:280px;max-width:92vw;height:auto;background:#fff;padding:10px 14px;border-radius:18px;display:block;box-shadow:0 6px 18px rgba(0,0,0,.25)}
