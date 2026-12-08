@@ -215,6 +215,16 @@ const V = {
     const stats = await api('/admin/stats');
     const users = await api('/admin/utilisateurs');
     const st = statut();
+    const inputPromouvoir = saisir('promouvoir-tel', '', { placeholder: '229 01 ...', type: 'tel' });
+    const promouvoir = async (retirer) => {
+      const tel = inputPromouvoir.value;
+      if (!tel.trim()) { st.textContent = 'Tape le numéro WhatsApp de la personne.'; return; }
+      try {
+        await api(retirer ? '/admin/retirer' : '/admin/promouvoir', 'POST', { tel });
+        st.textContent = retirer ? 'C’est bon, elle n’est plus Admin.' : 'C’est bon Boss, cette personne est maintenant Admin !';
+        setTimeout(() => rendre(), 800);
+      } catch (e) { st.textContent = e.message; }
+    };
     return ['🎛️ Interface Admin', 'Tableau de bord TOUNKA', [
       h('div', { class: 'card' },
         h('strong', {}, 'Utilisateurs : ' + stats.nbUtilisateurs),
@@ -223,9 +233,18 @@ const V = {
         h('span', {}, 'Signalements : ' + stats.nbSignalements),
         h('span', {}, 'Commandes Pi : ' + stats.nbCommandes + ' | Total Pi : ' + stats.ca + ' Pi')
       ),
+      h('div', { class: 'card' },
+        h('h2', {}, '➕ Nommer quelqu’un Admin - Réservé au Super Admin'),
+        h('p', { class: 'mute' }, 'La personne doit déjà avoir créé son compte sur TOUNKA. Tape son numéro WhatsApp avec indicatif. Seul le Super Admin peut faire ça, les autres Admins seront bloqués.'),
+        champ('Numéro WhatsApp de la personne', inputPromouvoir),
+        h('div', { class: 'row' }, [
+          btn('✅ Mettre cette personne Admin', () => promouvoir(false), 'primary'),
+          btn('❌ Enlever cette personne Admin', () => promouvoir(true), '')
+        ]),
+        st
+      ),
       h('h2', {}, 'Tous les utilisateurs'),
-      ...users.map(u => h('div', { class: 'card' }, h('strong', {}, u.nom), h('span', { class: 'mute' }, '+' + u.tel + (u.admin ? ' - ADMIN' : '')))),
-      st,
+      ...users.map(u => h('div', { class: 'card' }, h('strong', {}, u.nom), h('span', { class: 'mute' }, '+' + u.tel + (u.admin ? ' - ADMIN' : '')), u.admin ? null : btn('✅ Nommer Admin', () => { inputPromouvoir.value = u.tel; promouvoir(false); }, ''))),
       btn('Voir les signalements', () => go('compte'), ''),
       btn('Voir mes commandes Pi', () => go('compte'), 'primary')
     ]];
