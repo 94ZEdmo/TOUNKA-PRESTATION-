@@ -511,6 +511,14 @@ function adresse(req) {
 export const serveur = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://local");
+    // Validation Pi Network - Ne pas effacer
+    if (url.pathname === "/validation-key.txt") {
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-cache",
+      });
+      return res.end("3086b939efec6bafb29f5ba15ffeb29375c950b07e2df490a9c6f6bb79c6b156c4c8855f2bf0bd1da410de1b829a0eb1322f1d68dae166746834eca399fdef43");
+    }
     if (!url.pathname.startsWith("/api/")) {
       const f = Object.hasOwn(FICHIERS, url.pathname) && FICHIERS[url.pathname];
       if (!f || req.method !== "GET")
