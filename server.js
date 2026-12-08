@@ -17,6 +17,10 @@ const PORT = Number(process.env.PORT ?? 3000);
 const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
 const PI_API_KEY = process.env.PI_API_KEY || "";
 const COMMISSION_PI = 0.05; // 5% pour TOUNKA
+// SEUL LE SUPER ADMIN PEUT PROMOUVOIR QUELQU'UN EN ADMIN
+// Mets ton numéro dans Render > Environment : SUPER_ADMIN_TEL = 22901XXXXXXXX
+const SUPER_ADMIN_TEL = (process.env.SUPER_ADMIN_TEL || "").replace(/[^\d]/g, "");
+const estSuperAdmin = (u) => !!SUPER_ADMIN_TEL && u && u.tel === SUPER_ADMIN_TEL;
 
 try {
   db.prepare(`CREATE TABLE IF NOT EXISTS commandes_pi (
@@ -114,7 +118,6 @@ function validerProfil(c) {
     Array.isArray(offres) && offres.length <= 40,
     "40 prestations ou articles maximum."
   );
-  // NOUVEAU : chaque article a SA photo
   p.offres = offres.map((o) => ({
     n: texte(o?.n, "Prestation", 100),
     p: texte(o?.p, "Prix", 20, 0),
@@ -367,6 +370,22 @@ route("GET", "/api/admin/stats", { auth: true }, ({ u }) => {
 route("GET", "/api/admin/utilisateurs", { auth: true }, ({ u }) => {
   exiger(u.admin, "Réservé à l’administrateur.", 403);
   return db.prepare("SELECT id, nom, tel, admin FROM utilisateurs ORDER BY id DESC LIMIT 500").all();
+});
+
+// ================= PROMOUVOIR ADMIN - SECURISE : SEUL LE SUPER ADMIN =================
+route("POST", "/api/admin/promouvoir", { auth: true, limite: 10 }, ({ corps, u }) => {
+  exiger(estSuperAdmin(u), "Seul le Super Admin TOUNKA peut promouvoir quelqu’un.", 403);
+  const tel = telephone(corps.tel);
+  const r = db.prepare("UPDATE utilisateurs SET admin = 1 WHERE tel = ?").run(tel);
+  exiger(r.changes, "Ce numéro n'a pas encore de compte. Dis-lui de créer son compte d'abord.", 404);
+  return { ok: true };
+});
+route("POST", "/api/admin/retirer", { auth: true, limite: 10 }, ({ corps, u }) => {
+  exiger(estSuperAdmin(u), "Seul le Super Admin TOUNKA peut retirer un Admin.", 403);
+  const tel = telephone(corps.tel);
+  exiger(tel !== SUPER_ADMIN_TEL, "On ne peut pas retirer le Super Admin.", 403);
+  db.prepare("UPDATE utilisateurs SET admin = 0 WHERE tel = ?").run(tel);
+  return { ok: true };
 });
 
 // ================= IA TOUNKA =================
