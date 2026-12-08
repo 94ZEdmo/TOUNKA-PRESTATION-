@@ -47,3 +47,18 @@ body{margin:0}
 .bandeau-boutique span{animation-duration:28s}
 @keyframes defile{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 .bandeau:hover span{animation-play-state:paused}
+
+/* --- NOUVEAU : ARTICLE AVEC SA PHOTO --- */
+.card img.photo{max-height:260px;border:1px solid var(--line)}
+.card .photo-manquante{background:var(--soft);border:1px dashed var(--line);border-radius:12px;padding:18px 10px;text-align:center;font-size:13px;color:var(--mute)}
+
+/* --- NOUVEAU : BOUTON IA --- */
+.btn-ia{background:linear-gradient(135deg,#7C3AED,#4F46E5)!important;border-color:#7C3AED!important;color:#fff!important;box-shadow:0 4px 14px rgba(124,58,237,.35)!important}
+
+/* --- NOUVEAU : ADMIN --- */
+.admin-stat{background:linear-gradient(135deg,#1E2A5A,#2B3D85);color:#fff;border:0}
+.admin-stat .mute{color:#D5DAE8}
+.admin-stat strong{font-size:17px}
+
+/* --- NOUVEAU : INPUT FILE PHOTO ARTICLE --- */
+input[type="file"]{padding:8px;background:var(--soft);border-style:dashed}
