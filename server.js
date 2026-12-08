@@ -18,7 +18,6 @@ const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
 const PI_API_KEY = process.env.PI_API_KEY || "";
 const COMMISSION_PI = 0.05; // 5% pour TOUNKA
 
-// On essaie de créer la table commandes Pi si elle n'existe pas
 try {
   db.prepare(`CREATE TABLE IF NOT EXISTS commandes_pi (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,9 +111,11 @@ function validerProfil(c) {
     Array.isArray(offres) && offres.length <= 40,
     "40 prestations ou articles maximum."
   );
+  // NOUVEAU : chaque article a SA photo
   p.offres = offres.map((o) => ({
     n: texte(o?.n, "Prestation", 100),
     p: texte(o?.p, "Prix", 20, 0),
+    photo: typeof o?.photo === "string" ? o.photo.slice(0, 400000) : "",
   }));
   p.recherche = normaliser(
     [
@@ -346,8 +347,58 @@ route("GET", "/api/signalements", { auth: true }, ({ u }) => {
     .all();
 });
 
+// ================= ADMIN TOUNKA =================
+route("GET", "/api/admin/stats", { auth: true }, ({ u }) => {
+  exiger(u.admin, "Réservé à l’administrateur.", 403);
+  const nbUtilisateurs = db.prepare("SELECT COUNT(*) AS n FROM utilisateurs").get().n;
+  const nbProfils = db.prepare("SELECT COUNT(*) AS n FROM profils").get().n;
+  const nbDemandes = db.prepare("SELECT COUNT(*) AS n FROM demandes").get().n;
+  const nbSignalements = db.prepare("SELECT COUNT(*) AS n FROM signalements").get().n;
+  let ca = 0, nbCommandes = 0;
+  try {
+    ca = db.prepare("SELECT COALESCE(SUM(montant),0) AS s FROM commandes_pi").get().s;
+    nbCommandes = db.prepare("SELECT COUNT(*) AS n FROM commandes_pi").get().n;
+  } catch {}
+  return { nbUtilisateurs, nbProfils, nbDemandes, nbSignalements, ca, nbCommandes };
+});
+route("GET", "/api/admin/utilisateurs", { auth: true }, ({ u }) => {
+  exiger(u.admin, "Réservé à l’administrateur.", 403);
+  return db.prepare("SELECT id, nom, tel, admin FROM utilisateurs ORDER BY id DESC LIMIT 500").all();
+});
+
+// ================= IA TOUNKA =================
+route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
+  const q = (corps.message || "").toLowerCase();
+  let metier = "";
+  if (q.includes("telephone") || q.includes("portable") || q.includes("ordinateur") || q.includes("ecran") || q.includes("tv") || q.includes("téléphone")) metier = "Technicien Électronique";
+  else if (q.includes("frigo") || q.includes("congelateur") || q.includes("congélateur")) metier = "Frigoriste";
+  else if (q.includes("clim")) metier = "Climatisation";
+  else if (q.includes("plafond") || q.includes("staff")) metier = "Staffeur";
+  else if (q.includes("fer") || q.includes("portail") || q.includes("grille")) metier = "Ferrailleur";
+  else if (q.includes("photo") || q.includes("video") || q.includes("vidéo")) metier = "Photographe / Vidéaste";
+  else if (q.includes("coiff") || q.includes("cheveux")) metier = "Coiffeur";
+  else if (q.includes("couture") || q.includes("habit") || q.includes("pagne")) metier = "Tailleur";
+  else if (q.includes("maison") || q.includes("appartement") || q.includes("louer")) metier = "Agent immobilier";
+  else if (q.includes("demenag") || q.includes("déménag")) metier = "Déménageur";
+  else if (q.includes("livr")) metier = "Livreur / Moto-taxi";
+  else if (q.includes("groupe") || q.includes("generateur") || q.includes("générateur")) metier = "Technicien Groupe électrogène";
+  else if (q.includes("antenne") || q.includes("decodeur") || q.includes("décodeur") || q.includes("canal")) metier = "Technicien Antenne / Décodeur";
+  else if (q.includes("jardin") || q.includes("herbe")) metier = "Jardinier";
+  else if (q.includes("ongle") || q.includes("manucure") || q.includes("pedicure") || q.includes("pédicure")) metier = "Manucure / Pédicure";
+  else if (q.includes("maquill") || q.includes("beauté") || q.includes("beaute") || q.includes("estheti")) metier = "Esthéticienne / Maquilleuse";
+  const profils = metier
+    ? db.prepare("SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils WHERE metier = ? ORDER BY maj_le DESC LIMIT 10").all(metier)
+    : [];
+  return {
+    reponse: metier
+      ? `Je te recommande un ${metier}. Voici les meilleurs près de toi sur TOUNKA.`
+      : "Dis-moi ce que tu cherches : réparation, couture, coiffure, déménagement... et je te trouve le bon artisan.",
+    metierDetecte: metier,
+    profils: profils.map(r => ({ ...r, offres: JSON.parse(r.offres || "[]") }))
+  };
+});
+
 // ================= VRAI PAIEMENT PI - TOUNKA =================
-// 1. Pi demande à ton serveur : "Tu es d'accord pour ce paiement ?"
 route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
   const paymentId = texte(corps.paymentId, "PaymentId", 100);
   exiger(PI_API_KEY, "PI_API_KEY manquante. Mets-la dans Render > Environment.", 500);
@@ -360,8 +411,6 @@ route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
   console.log("PI APPROVE OK", paymentId);
   return data;
 });
-
-// 2. Pi dit : "C'est payé, tu peux enregistrer la commande"
 route("POST", "/api/pi/complete", { limite: 50 }, async ({ corps, u }) => {
   const paymentId = texte(corps.paymentId, "PaymentId", 100);
   const txid = texte(corps.txid, "Txid", 200);
@@ -373,7 +422,6 @@ route("POST", "/api/pi/complete", { limite: 50 }, async ({ corps, u }) => {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Erreur(400, data?.message || "Pi a refusé la confirmation.");
-  // On calcule la commission 5% et on enregistre
   const montant = Number(data?.amount || corps.montant || 0);
   const commission = montant * COMMISSION_PI;
   const pourVendeur = montant - commission;
@@ -384,16 +432,12 @@ route("POST", "/api/pi/complete", { limite: 50 }, async ({ corps, u }) => {
   console.log("PI COMPLETE OK", paymentId, "montant", montant, "commission 5%", commission, "vendeur recoit", pourVendeur);
   return { ok: true, montant, commission, pourVendeur, pi: data };
 });
-
-// 3. Pour voir tes commandes Pi dans Mon Compte (Admin + Client)
 route("GET", "/api/pi/commandes", { auth: true }, ({ u }) => {
   try {
     const lignes = db.prepare(`SELECT * FROM commandes_pi WHERE client_id = ? OR vendeur_tel = ? OR ? = 1 ORDER BY id DESC LIMIT 100`).all(u.id, u.tel, u.admin ? 1 : 0);
     return lignes;
   } catch { return []; }
 });
-
-// 4. Client ou Admin valide la livraison -> on libère pour le vendeur
 route("POST", "/api/pi/livrer", { auth: true }, ({ corps, u }) => {
   const id = Number(corps.id) || 0;
   exiger(id, "Commande invalide.");
@@ -408,9 +452,9 @@ async function lireCorps(req) {
   let taille = 0;
   for await (const m of req) {
     taille += m.length;
-    if (taille <= 600000) morceaux.push(m);
+    if (taille <= 5000000) morceaux.push(m);
   }
-  exiger(taille <= 600000, "Envoi trop lourd.", 413);
+  exiger(taille <= 5000000, "Envoi trop lourd.", 413);
   if (!taille) return {};
   exiger(
     (req.headers["content-type"] || "").startsWith("application/json"),
