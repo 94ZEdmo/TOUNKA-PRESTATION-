@@ -20,24 +20,54 @@ const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
 function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
 function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
 
+// ===== CORRECTION PI - INIT =====
 function estDansPi(){ return typeof window.Pi !== 'undefined' && window.Pi; }
-async function seConnecterAvecPi(st){
-  if(!estDansPi()){ st.textContent = 'Ouvre TOUNKA dans Pi Browser pour te connecter avec Pi.'; return; }
+function initPi(){
+  if(!estDansPi()) return false;
   try{
-    st.textContent = 'Connexion avec Pi...';
-    const auth = await window.Pi.authenticate(['username','payments'], ()=>{});
+    window.Pi.init({ version: "2.0", sandbox: false });
+    return true;
+  }catch(e){ console.log("Pi init erreur", e); return false; }
+}
+document.addEventListener("DOMContentLoaded", initPi);
+setTimeout(initPi, 500);
+setTimeout(initPi, 1500);
+
+async function gererPaiementIncomplet(payment){
+  try{
+    await fetch('/api/pi/complete', {
+      method:'POST',
+      headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})},
+      body: JSON.stringify({ paymentId: payment.identifier, txid: payment.transaction?.txid || payment.txid || "", article: payment.metadata?.article || "Article TOUNKA", montant: payment.amount })
+    });
+  }catch(e){ console.log("Paiement incomplet non terminé", e); }
+}
+
+async function seConnecterAvecPi(st){
+  if(!estDansPi()){
+    st.textContent = 'Ouvre TOUNKA dans Pi Browser pour te connecter avec Pi. Lien : https://tounkaprestation5215.pinet.com';
+    return;
+  }
+  try{
+    initPi();
+    st.textContent = 'Connexion avec Pi... Ne ferme pas.';
+    const auth = await window.Pi.authenticate(['username','payments'], gererPaiementIncomplet);
     session = { jeton: 'pi-'+auth.user.uid, utilisateur: { nom: auth.user.username, tel: '', admin: false } };
     ecrire('tounka-session', session);
     st.textContent = 'Bienvenue ' + auth.user.username + ' (Pi)';
     racine('compte');
-  }catch(e){ st.textContent = 'Connexion Pi annulée. Réessaie.'; }
+  }catch(e){
+    console.log("Pi auth erreur", e);
+    st.textContent = 'Connexion Pi annulée. Réessaie. Vérifie que tu es dans Pi Browser sur le lien PiNet, pas sur Render.';
+  }
 }
 async function payerEnPi(article, vendeur, st){
   const montantPi = Number(article.prixPi) || 1;
   const commission = montantPi * COMMISSION;
   const pourVendeur = montantPi - commission;
-  if(!estDansPi()){ alert('Ouvre TOUNKA dans Pi Browser pour payer en Pi réel. Ton Pi va chez TOUNKA, TOUNKA garde 5%, vendeur reçoit 95% après livraison.'); return; }
+  if(!estDansPi()){ alert('Ouvre TOUNKA dans Pi Browser pour payer en Pi réel. Lien PiNet : https://tounkaprestation5215.pinet.com'); return; }
   try{
+    initPi();
     if(st) st.textContent = 'Paiement Pi réel en cours... Ne ferme pas.';
     await window.Pi.createPayment({ amount: montantPi, memo: 'TOUNKA : ' + article.n, metadata: { app: 'tounka', article: article.n } }, {
       onReadyForServerApproval: async (paymentId)=>{
@@ -55,7 +85,7 @@ async function payerEnPi(article, vendeur, st){
         setTimeout(()=>racine('compte'), 800);
       },
       onCancel: ()=>{ if(st) st.textContent = 'Paiement Pi annulé.'; },
-      onError: ()=>{ if(st) st.textContent = 'Erreur paiement Pi.'; }
+      onError: (err)=>{ console.log("Pi payment erreur", err); if(st) st.textContent = 'Erreur paiement Pi : ' + (err?.message || 'Réessaie'); }
     });
   }catch(e){ if(st) st.textContent = 'Paiement Pi annulé : ' + e.message; }
 }
@@ -408,8 +438,6 @@ const V = {
     const tel = saisir('tel', v.tel, { type: 'tel' });
     const description = zone('description', v.description, 3);
     const st = statut();
-
-    // --- ARTICLES AVEC PHOTO PAR ARTICLE ---
     let articles = (v.offres && v.offres.length ? v.offres : [{ n: '', p: '', photo: '' }]).map(o => ({ n: o.n || '', p: o.p || '', photo: o.photo || '' }));
     const zoneArticles = h('div', { class: 'col' });
     const dessinerArticles = () => {
@@ -438,15 +466,12 @@ const V = {
     };
     dessinerArticles();
     const btnAjouter = btn('➕ + Ajouter un autre article avec sa photo', () => { if (articles.length >= 40) { st.textContent = '40 articles maximum.'; return; } articles.push({ n: '', p: '', photo: '' }); dessinerArticles(); }, 'primary');
-
-    // Photo principale du profil (toujours gardée pour artisan)
     const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
     let photo = v.photo || '';
     fichier.onchange = async () => {
       if (!fichier.files[0]) return;
       try { photo = await reduirePhoto(fichier.files[0]); st.textContent = 'Photo profil prête.'; } catch (e) { st.textContent = e.message; }
     };
-
     const enregistrer = async () => {
       const offres = articles.filter(a => a.n.trim()).map(a => ({ n: a.n.trim(), p: (a.p || '').trim().replace(/\s*FCFA$/i, ''), photo: a.photo || '' }));
       const corps = { type: type.value, nom: nom.value, metier: metier.value, pays: pays.value, ville: ville.value, quartier: quartier.value, tel: tel.value, description: description.value, photo, offres };
