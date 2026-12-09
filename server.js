@@ -54,10 +54,9 @@ const FICHIERS = {
 };
 const SECURITE = {
   "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' https://sdk.minepi.com; connect-src 'self' https://api.minepi.com; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com",
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com https://cdn.minepi.com; connect-src 'self' https://api.minepi.com https://*.minepi.com wss://*.minepi.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://*.pi.app https://*.minepi.io",
 };
 const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 
