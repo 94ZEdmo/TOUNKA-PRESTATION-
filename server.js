@@ -16,9 +16,7 @@ import {
 const PORT = Number(process.env.PORT ?? 3000);
 const FRONT = join(dirname(fileURLToPath(import.meta.url)), "frontend");
 const PI_API_KEY = process.env.PI_API_KEY || "";
-const COMMISSION_PI = 0.05; // 5% pour TOUNKA
-// SEUL LE SUPER ADMIN PEUT PROMOUVOIR QUELQU'UN EN ADMIN
-// Mets ton numéro dans Render > Environment : SUPER_ADMIN_TEL = 22901XXXXXXXX
+const COMMISSION_PI = 0.05;
 const SUPER_ADMIN_TEL = (process.env.SUPER_ADMIN_TEL || "").replace(/[^\d]/g, "");
 const estSuperAdmin = (u) => !!SUPER_ADMIN_TEL && u && u.tel === SUPER_ADMIN_TEL;
 
@@ -43,6 +41,7 @@ try {
 const FICHIERS = {
   "/": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
+  "/pi.js": ["pi.js", "text/javascript"],
   "/style.css": ["style.css", "text/css"],
   "/logo.png": ["logo.png", "image/png"],
   "/logo.jpg": ["logo.jpg", "image/jpeg"],
@@ -371,7 +370,7 @@ route("GET", "/api/admin/utilisateurs", { auth: true }, ({ u }) => {
   return db.prepare("SELECT id, nom, tel, admin FROM utilisateurs ORDER BY id DESC LIMIT 500").all();
 });
 
-// ================= PROMOUVOIR ADMIN - SECURISE : SEUL LE SUPER ADMIN =================
+// ================= PROMOUVOIR ADMIN =================
 route("POST", "/api/admin/promouvoir", { auth: true, limite: 10 }, ({ corps, u }) => {
   exiger(estSuperAdmin(u), "Seul le Super Admin TOUNKA peut promouvoir quelqu’un.", 403);
   const tel = telephone(corps.tel);
@@ -419,6 +418,35 @@ route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   };
 });
 
+// ================= CONNEXION PI - NOUVEAU : VERIFIE LE TOKEN PI =================
+route("POST", "/api/pi/auth", { limite: 30 }, async ({ corps }) => {
+  const accessToken = texte(corps.accessToken, "AccessToken", 500);
+  const username = texte(corps.username, "Username", 100);
+  const uid = texte(corps.uid, "Uid", 200, 0);
+  exiger(PI_API_KEY, "PI_API_KEY manquante.", 500);
+  // On vérifie le token chez Pi
+  const r = await fetch("https://api.minepi.com/v2/me", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const me = await r.json().catch(() => ({}));
+  if (!r.ok || !me?.username) throw new Erreur(401, "Token Pi invalide. Reconnecte-toi dans Pi Browser.");
+  const nomPi = me.username || username;
+  // On cherche l'utilisateur Pi, sinon on le crée avec un tel fictif unique Pi
+  const telPi = "229PI" + (me.uid || uid || nomPi).replace(/[^\d]/g, "").slice(0, 8);
+  let u = db.prepare("SELECT * FROM utilisateurs WHERE nom = ?").get(nomPi);
+  if (!u) {
+    // On crée un compte Pi sans mot de passe, avec tel Pi unique
+    try {
+      const res = db.prepare("INSERT INTO utilisateurs (tel, nom, mdp) VALUES (?,?,?)").run(telPi + Date.now().toString().slice(-4), nomPi, hacher("pi-" + (me.uid || nomPi) + "-tounka-2026"));
+      u = db.prepare("SELECT * FROM utilisateurs WHERE id = ?").get(Number(res.lastInsertRowid));
+    } catch(e) {
+      u = db.prepare("SELECT * FROM utilisateurs WHERE nom = ?").get(nomPi);
+      exiger(u, "Impossible de créer le compte Pi.", 500);
+    }
+  }
+  return ouvrirSession(u);
+});
+
 // ================= VRAI PAIEMENT PI - TOUNKA =================
 route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
   const paymentId = texte(corps.paymentId, "PaymentId", 100);
@@ -434,7 +462,7 @@ route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
 });
 route("POST", "/api/pi/complete", { limite: 50 }, async ({ corps, u }) => {
   const paymentId = texte(corps.paymentId, "PaymentId", 100);
-  const txid = texte(corps.txid, "Txid", 200);
+  const txid = texte(corps.txid, "Txid", 200, 0);
   exiger(PI_API_KEY, "PI_API_KEY manquante. Mets-la dans Render > Environment.", 500);
   const r = await fetch(`https://api.minepi.com/v2/payments/${paymentId}/complete`, {
     method: "POST",
@@ -510,7 +538,6 @@ function adresse(req) {
 export const serveur = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://local");
-    // Validation Pi Network - Ne pas effacer
     if (url.pathname === "/validation-key.txt") {
       res.writeHead(200, {
         "Content-Type": "text/plain; charset=utf-8",
