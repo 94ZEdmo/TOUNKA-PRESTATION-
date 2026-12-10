@@ -44,13 +44,14 @@ const FICHIERS = {
   "/pi.js": ["pi.js", "text/javascript"],
   "/style.css": ["style.css", "text/css"],
   "/logo.png": ["logo.png", "image/png"],
+  "/icon-192.png": ["icon-192.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
   "/logo.jpg": ["logo.jpg", "image/jpeg"],
   "/favicon.ico": ["logo.png", "image/png"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/manifest.json": ["manifest.webmanifest", "application/manifest+json"],
   "/privacy.html": ["privacy.html", "text/html"],
 };
-// ===== CORRIGÉ : ON AUTORISE LES 4 NOUVEAUX SERVEURS POLYGON, SINON CHROME BLOQUE VÉRIFIER =====
 const SECURITE = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
@@ -544,7 +545,6 @@ export const serveur = createServer(async (req, res) => {
       const contenu = await readFile(join(FRONT, f[0]));
       const estImage = f[1].startsWith("image/");
       const estManifest = f[1].includes("manifest");
-      // CORRIGÉ PWA : manifest sans charset, sinon PWABuilder dit Missing Name
       const contentType = estImage ? f[1] : estManifest ? f[1] : `${f[1]}; charset=utf-8`;
       res.writeHead(200, {
         ...SECURITE,
