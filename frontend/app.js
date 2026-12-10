@@ -200,7 +200,7 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
-  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON + TOUS TYPES DE DOCUMENTS =================
+  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON + TOUS TYPES + OUVRE METAMASK TOUT SEUL =================
   verification: () => {
     const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
     const CONTRACT_ABI = [
@@ -223,9 +223,17 @@ const V = {
       return Array.from(new Uint8Array(h)).map(b=>b.toString(16).padStart(2,'0')).join('');
     };
     const lireFichier = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
-    // ===== ICI : TOUS LES TYPES - PDF, WORD, EXCEL, IMAGE, VIDEO, AUDIO =====
     const inputFichier = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.avi,.mp3,.wav,.zip,.rar' });
     let veutVerifier = false;
+
+    // ===== OUVRIR METAMASK TOUT SEUL SUR TELEPHONE =====
+    const ouvrirDansMetaMask = () => {
+      const site = window.location.host + window.location.pathname;
+      const lien = 'https://metamask.app.link/dapp/' + site;
+      st.textContent = 'Ouverture de MetaMask... Si ça ne s’ouvre pas, ouvre MetaMask toi-même, va dans Navigateur, colle ton site.';
+      window.location.href = lien;
+    };
+    const btnOuvrirMetaMask = btn('🦊 OUVRIR DANS METAMASK', ouvrirDansMetaMask, 'primary');
 
     const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
@@ -253,8 +261,17 @@ const V = {
     griserBoutons();
 
     const getContract = async (avecSigner) => {
-      if(!window.ethereum) throw new Error('Installe MetaMask pour ancrer sur Polygon.');
       if(!window.ethers) throw new Error('Ethers non chargé. Vérifie index.html');
+      // Si on veut ECRIRE (ancrer) et pas de MetaMask -> on ouvre MetaMask tout seul
+      if(avecSigner && !window.ethereum){
+        ouvrirDansMetaMask();
+        throw new Error('Ouverture de MetaMask... Ça ouvre MetaMask tout seul, puis re-clique sur ANCRER dans MetaMask.');
+      }
+      // Si on veut juste LIRE (vérifier) et pas de MetaMask -> on utilise le RPC public de Polygon, pas besoin de MetaMask
+      if(!avecSigner && !window.ethereum){
+        const provider = new window.ethers.JsonRpcProvider('https://polygon-rpc.com');
+        return new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
+      }
       const provider = new window.ethers.BrowserProvider(window.ethereum);
       if(avecSigner){
         const signer = await provider.getSigner();
@@ -283,10 +300,9 @@ const V = {
       try{
         st.textContent = 'Calcul du Hash...';
         const hash = await getHash(file);
-        // Si le fichier est trop gros (vidéo), on ne le garde pas dans le téléphone, on garde juste le Hash sur Polygon
         let fichierData = '';
         if(file.size < 4000000){ fichierData = await lireFichier(file); }
-        st.textContent = 'Connexion à MetaMask sur Polygon Mainnet... Confirme dans MetaMask, tu paies en vrai POL.';
+        st.textContent = 'Ouverture de MetaMask... Confirme dans MetaMask, tu paies en vrai POL.';
         const contract = await getContract(true);
         const tx = await contract.ancrer(hash, nomEleve.value || '', nomEcole.value || '', file.name);
         st.textContent = 'Transaction envoyée sur Polygon : ' + tx.hash + ' - Attends confirmation...';
@@ -336,6 +352,11 @@ const V = {
     return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Sur Polygon Mainnet, le vrai', [
       h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ • POLYGON MAINNET')),
       h('div', { class: 'card' }, lienContrat),
+      h('div', { class: 'card' },
+        h('strong', {}, 'Sur téléphone, clique ici d’abord :'),
+        btnOuvrirMetaMask,
+        h('p', { class: 'mute' }, 'Ça ouvre ton site dans MetaMask. Après, ANCRER va ouvrir MetaMask tout seul et valider la transaction.')
+      ),
       h('div', { class: 'card' }, champ('Coller un Hash ou Scanner QR', searchHash), btn('Vérifier', verifierParHash, 'primary')),
       h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. Sur Polygon, le vrai. Tous types : PDF, Word, Excel, Image, Vidéo, Audio.'),
       h('div', { class: 'row' }, [btn('+ ANCRER SUR POLYGON', ancrer, 'primary'), btn('🔍 VÉRIFIER SUR POLYGON', verifier, '')]),
