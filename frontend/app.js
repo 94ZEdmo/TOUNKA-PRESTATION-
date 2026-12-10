@@ -200,8 +200,13 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
-  // ================= OPTION A : VERIFICATION - VISIBLES MAIS GRISES, ON NE CACHE RIEN =================
+  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON MAINNET + OPTION A =================
   verification: () => {
+    const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
+    const CONTRACT_ABI = [
+      "function ancrer(string hashDocument, string nomEleve, string nomEcole, string fichierNom) public",
+      "function verifier(string hashDocument) public view returns (bool, string, string, string, uint256, address)"
+    ];
     let docs = lire('tounka-trust-docs') || {};
     const sauverDocs = () => ecrire('tounka-trust-docs', docs);
     const st = h('div', { class: 'card' });
@@ -209,6 +214,7 @@ const V = {
     const nomEleve = saisir('trust-eleve', '', { placeholder: "Nom de l'élève - ex: SALIFOU MOU" });
     const nomEcole = saisir('trust-ecole', '', { placeholder: "Nom de l'école - ex: Lycée de Natitingou" });
     const hashAffiche = h('div', { class: 'card' }, 'Hash : En attente...');
+    const lienContrat = h('a', { class: 'link', href: 'https://polygonscan.com/address/' + CONTRACT_ADDRESS, target: '_blank', rel: 'noopener' }, 'Voir mon contrat sur Polygonscan : ' + CONTRACT_ADDRESS.slice(0,10) + '...');
     let hashActuel = '', dernierHash = '';
     const getHash = async (file) => {
       const buf = await file.arrayBuffer();
@@ -226,14 +232,14 @@ const V = {
     }, 'primary');
     const btnCertificat = btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nHash : ${h}\nDate : ${d.date}\nVerifier sur TOUNKA PRESTATION - Onglet Verification\n`;
+      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nHash : ${h}\nDate : ${d.date}\nContrat : ${CONTRACT_ADDRESS}\nVerifier sur https://polygonscan.com/address/${CONTRACT_ADDRESS}\n`;
       const blob = new Blob([texte], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + d.fichierNom + '.txt'; a.click();
       st.textContent = '✅ Certificat téléchargé.';
     }, '');
     const btnQR = btn('🔳 TÉLÉCHARGER MON QR CODE', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole;
+      const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole + '\nContrat : ' + CONTRACT_ADDRESS;
       const blob = new Blob([lien], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + h.slice(0,8) + '.txt'; a.click();
       st.textContent = '✅ QR Code téléchargé. Tu peux l’imprimer et le coller sur ton contrat.';
@@ -243,62 +249,97 @@ const V = {
     const activerBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = false; b.style.opacity = '1'; b.style.filter = 'none'; } };
     griserBoutons();
 
+    const getContract = async (avecSigner) => {
+      if(!window.ethereum) throw new Error('Installe MetaMask pour ancrer sur Polygon.');
+      if(!window.ethers) throw new Error('Ethers non chargé. Vérifie index.html');
+      const provider = new window.ethers.BrowserProvider(window.ethereum);
+      if(avecSigner){
+        const signer = await provider.getSigner();
+        return new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+      }
+      return new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
+    };
+
     inputFichier.onchange = async () => {
       if(!inputFichier.files[0]) return;
       hashActuel = await getHash(inputFichier.files[0]);
       hashAffiche.textContent = 'Hash : ' + hashActuel;
-      if(veutVerifier){
-        veutVerifier = false;
-        const d = docs[hashActuel];
-        if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date}`; dernierHash = hashActuel; activerBoutons(); }
-        else { st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hashActuel}`; }
-      }
+      if(veutVerifier){ veutVerifier = false; verifier(); }
     };
+
     const ancrer = async () => {
       const file = inputFichier.files[0];
       if(!file){ st.textContent = 'Choisis un fichier'; inputFichier.click(); return; }
-      const hash = await getHash(file);
-      const fichierData = await lireFichier(file);
-      docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierData, date: new Date().toLocaleString() };
-      sauverDocs();
-      hashActuel = hash; dernierHash = hash;
-      hashAffiche.textContent = 'Hash ANCRÉ : ' + hash;
-      st.textContent = '✅ DOCUMENT ANCRÉ ! Hash gravé : ' + hash + ' - Tes 3 boutons sont maintenant débloqués ci-dessous.';
-      activerBoutons();
+      try{
+        st.textContent = 'Calcul du Hash...';
+        const hash = await getHash(file);
+        const fichierData = await lireFichier(file);
+        st.textContent = 'Connexion à MetaMask sur Polygon Mainnet... Confirme dans MetaMask, tu paies en vrai POL.';
+        const contract = await getContract(true);
+        const tx = await contract.ancrer(hash, nomEleve.value || '', nomEcole.value || '', file.name);
+        st.textContent = 'Transaction envoyée sur Polygon : ' + tx.hash + ' - Attends confirmation...';
+        await tx.wait();
+        docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierData, date: new Date().toLocaleString(), tx: tx.hash };
+        sauverDocs();
+        hashActuel = hash; dernierHash = hash;
+        hashAffiche.textContent = 'Hash ANCRÉ sur Polygon : ' + hash;
+        st.textContent = '✅ DOCUMENT ANCRÉ SUR POLYGON ! Tx : ' + tx.hash + ' - Tes 3 boutons sont débloqués ci-dessous.';
+        activerBoutons();
+      }catch(e){ st.textContent = 'Ancrage annulé / erreur : ' + e.message; }
     };
+
     const verifier = async () => {
       const file = inputFichier.files[0];
       if(!file){ veutVerifier = true; st.textContent = 'Choisis le fichier à vérifier...'; inputFichier.click(); return; }
-      const hash = await getHash(file);
-      const d = docs[hash];
-      if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date} | Document intact.`; dernierHash = hash; hashActuel = hash; activerBoutons(); }
-      else { st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hash} - Ce hash n'existe pas. Même 1 lettre change tout.`; }
+      try{
+        st.textContent = 'Vérification sur Polygon...';
+        const hash = await getHash(file);
+        const contract = await getContract(false);
+        const res = await contract.verifier(hash);
+        if(res[0]){
+          st.textContent = `✅ VRAI SUR POLYGON - Élève : ${res[1]} | École : ${res[2]} | Fichier : ${res[3]} | Ancré le ${new Date(Number(res[4])*1000).toLocaleString()}`;
+          dernierHash = hash; hashActuel = hash;
+          if(docs[hash]) activerBoutons();
+          else { docs[hash] = { eleve: res[1], ecole: res[2], fichierNom: res[3], fichierData: '', date: new Date(Number(res[4])*1000).toLocaleString() }; sauverDocs(); }
+        } else {
+          st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hash} - Ce hash n'existe pas sur Polygon. Même 1 lettre change tout.`;
+        }
+      }catch(e){ st.textContent = 'Erreur vérification : ' + e.message; }
     };
+
     const verifierParHash = async () => {
       const h = searchHash.value.trim().toLowerCase() || hashActuel;
       if(!h){ st.textContent = 'Colle un hash'; return; }
-      const d = docs[h];
-      if(d){ st.textContent = `✅ VRAI - Document trouvé : ${d.eleve} - ${d.ecole} - ${d.date}`; dernierHash = h; hashActuel = h; activerBoutons(); }
-      else { st.textContent = '❌ FAUX - Aucun document avec ce hash.'; }
+      try{
+        st.textContent = 'Vérification sur Polygon...';
+        const contract = await getContract(false);
+        const res = await contract.verifier(h);
+        if(res[0]){
+          st.textContent = `✅ VRAI SUR POLYGON - Document trouvé : ${res[1]} - ${res[2]} - ${new Date(Number(res[4])*1000).toLocaleString()}`;
+          dernierHash = h; hashActuel = h; activerBoutons();
+        } else { st.textContent = '❌ FAUX - Aucun document avec ce hash sur Polygon.'; }
+      }catch(e){ st.textContent = 'Erreur : ' + e.message; }
     };
-    return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Dans TOUNKA PRESTATION', [
-      h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ')),
+
+    return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Sur Polygon Mainnet, le vrai', [
+      h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ • POLYGON MAINNET')),
+      h('div', { class: 'card' }, lienContrat),
       h('div', { class: 'card' }, champ('Coller un Hash ou Scanner QR', searchHash), btn('Vérifier', verifierParHash, 'primary')),
-      h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. En 2 secondes.'),
-      h('div', { class: 'row' }, [btn('+ ANCRER', ancrer, 'primary'), btn('🔍 VÉRIFIER', verifier, '')]),
+      h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. Sur Polygon, le vrai.'),
+      h('div', { class: 'row' }, [btn('+ ANCRER SUR POLYGON', ancrer, 'primary'), btn('🔍 VÉRIFIER SUR POLYGON', verifier, '')]),
       h('div', { class: 'card' },
-        h('h2', {}, '📄 MODULE 1 - DOCUMENTS • ACTIF'),
+        h('h2', {}, '📄 MODULE 1 - DOCUMENTS • ACTIF • POLYGON'),
         champ("Nom de l'élève", nomEleve),
         champ("Nom de l'école", nomEcole),
         champ('Choisir un fichier', inputFichier),
         hashAffiche,
-        btn('1. ANCRER LE DOCUMENT', ancrer, 'primary'),
-        btn('2. VÉRIFIER LE DOCUMENT', verifier, ''),
+        btn('1. ANCRER LE DOCUMENT SUR POLYGON', ancrer, 'primary'),
+        btn('2. VÉRIFIER LE DOCUMENT SUR POLYGON', verifier, ''),
         st
       ),
       h('div', { class: 'card' },
         h('h2', {}, '📥 MES TÉLÉCHARGEMENTS'),
-        h('p', { class: 'mute' }, 'Les boutons sont grisés au début. Après avoir ancré, ils deviennent colorés, tu peux cliquer.'),
+        h('p', { class: 'mute' }, 'Les boutons sont grisés au début. Après avoir ancré sur Polygon, ils deviennent colorés, tu peux cliquer.'),
         btnRetelchargerDoc,
         btnCertificat,
         btnQR
@@ -307,7 +348,7 @@ const V = {
       h('div', { class: 'card' }, h('strong', {}, '🌾 Agriculture'), h('span', { class: 'mute' }, 'Du champ à l’assiette'), h('span', { class: 'tag' }, 'BIENTÔT')),
       h('div', { class: 'card' }, h('strong', {}, '🤝 Aide ONG'), h('span', { class: 'mute' }, 'Chaque franc tracé'), h('span', { class: 'tag' }, 'BIENTÔT')),
       h('div', { class: 'card' }, h('strong', {}, '👩🏾‍🤝‍👩🏾 Tontines'), h('span', { class: 'mute' }, 'Contrat qui ne vole pas'), h('span', { class: 'tag' }, 'BIENTÔT')),
-      h('p', { class: 'mute' }, 'TOUNKA-TRUST © 2026 - Natitingou / Cotonou, Bénin - Propulsé par Blockchain'),
+      h('p', { class: 'mute' }, 'TOUNKA-TRUST © 2026 - Natitingou / Cotonou, Bénin - Propulsé par Polygon Mainnet'),
     ]];
   },
 
