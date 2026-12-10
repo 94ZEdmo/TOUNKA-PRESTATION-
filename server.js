@@ -51,11 +51,12 @@ const FICHIERS = {
     "application/manifest+json",
   ],
 };
+// ===== CORRIGÉ : ON AUTORISE LES 4 NOUVEAUX SERVEURS POLYGON, SINON CHROME BLOQUE VÉRIFIER =====
 const SECURITE = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com https://cdn.minepi.com https://cdn.jsdelivr.net; connect-src 'self' https://api.minepi.com https://*.minepi.com wss://*.minepi.com https://polygon-rpc.com https://*.polygon-rpc.com https://polygonscan.com https://*.polygonscan.com wss://*.polygon-rpc.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://*.pi.app https://*.minepi.io",
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com https://cdn.minepi.com https://cdn.jsdelivr.net; connect-src 'self' https://api.minepi.com https://*.minepi.com wss://*.minepi.com https://polygon-rpc.com https://*.polygon-rpc.com https://rpc.ankr.com https://*.ankr.com https://polygon-bor-rpc.publicnode.com https://*.publicnode.com https://1rpc.io https://*.1rpc.io https://polygon.llamarpc.com https://polygonscan.com https://*.polygonscan.com wss://*.polygon-rpc.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'self' https://*.pinet.com https://*.minepi.com https://*.pi.app https://*.minepi.io",
 };
 const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 
@@ -351,7 +352,6 @@ route("GET", "/api/signalements", { auth: true }, ({ u }) => {
     .all();
 });
 
-// ================= ADMIN TOUNKA =================
 route("GET", "/api/admin/stats", { auth: true }, ({ u }) => {
   exiger(u.admin, "Réservé à l’administrateur.", 403);
   const nbUtilisateurs = db.prepare("SELECT COUNT(*) AS n FROM utilisateurs").get().n;
@@ -370,7 +370,6 @@ route("GET", "/api/admin/utilisateurs", { auth: true }, ({ u }) => {
   return db.prepare("SELECT id, nom, tel, admin FROM utilisateurs ORDER BY id DESC LIMIT 500").all();
 });
 
-// ================= PROMOUVOIR ADMIN =================
 route("POST", "/api/admin/promouvoir", { auth: true, limite: 10 }, ({ corps, u }) => {
   exiger(estSuperAdmin(u), "Seul le Super Admin TOUNKA peut promouvoir quelqu’un.", 403);
   const tel = telephone(corps.tel);
@@ -386,7 +385,6 @@ route("POST", "/api/admin/retirer", { auth: true, limite: 10 }, ({ corps, u }) =
   return { ok: true };
 });
 
-// ================= IA TOUNKA =================
 route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   const q = (corps.message || "").toLowerCase();
   let metier = "";
@@ -418,24 +416,20 @@ route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   };
 });
 
-// ================= CONNEXION PI - NOUVEAU : VERIFIE LE TOKEN PI =================
 route("POST", "/api/pi/auth", { limite: 30 }, async ({ corps }) => {
   const accessToken = texte(corps.accessToken, "AccessToken", 500);
   const username = texte(corps.username, "Username", 100);
   const uid = texte(corps.uid, "Uid", 200, 0);
   exiger(PI_API_KEY, "PI_API_KEY manquante.", 500);
-  // On vérifie le token chez Pi
   const r = await fetch("https://api.minepi.com/v2/me", {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   const me = await r.json().catch(() => ({}));
   if (!r.ok || !me?.username) throw new Erreur(401, "Token Pi invalide. Reconnecte-toi dans Pi Browser.");
   const nomPi = me.username || username;
-  // On cherche l'utilisateur Pi, sinon on le crée avec un tel fictif unique Pi
   const telPi = "229PI" + (me.uid || uid || nomPi).replace(/[^\d]/g, "").slice(0, 8);
   let u = db.prepare("SELECT * FROM utilisateurs WHERE nom = ?").get(nomPi);
   if (!u) {
-    // On crée un compte Pi sans mot de passe, avec tel Pi unique
     try {
       const res = db.prepare("INSERT INTO utilisateurs (tel, nom, mdp) VALUES (?,?,?)").run(telPi + Date.now().toString().slice(-4), nomPi, hacher("pi-" + (me.uid || nomPi) + "-tounka-2026"));
       u = db.prepare("SELECT * FROM utilisateurs WHERE id = ?").get(Number(res.lastInsertRowid));
@@ -447,7 +441,6 @@ route("POST", "/api/pi/auth", { limite: 30 }, async ({ corps }) => {
   return ouvrirSession(u);
 });
 
-// ================= VRAI PAIEMENT PI - TOUNKA =================
 route("POST", "/api/pi/approve", { limite: 50 }, async ({ corps }) => {
   const paymentId = texte(corps.paymentId, "PaymentId", 100);
   exiger(PI_API_KEY, "PI_API_KEY manquante. Mets-la dans Render > Environment.", 500);
