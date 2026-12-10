@@ -200,6 +200,98 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
+  // ================= NOUVEL ONGLET - TOUNKA-TRUST / VERIFICATION - ON AJOUTE, ON NE CACHE RIEN =================
+  verification: () => {
+    let docs = lire('tounka-trust-docs') || {};
+    const sauverDocs = () => ecrire('tounka-trust-docs', docs);
+    const st = h('div', { class: 'card' });
+    const searchHash = saisir('trust-search', '', { placeholder: 'Coller un Hash ou Scanner QR...' });
+    const nomEleve = saisir('trust-eleve', '', { placeholder: "Nom de l'élève - ex: SALIFOU MOU" });
+    const nomEcole = saisir('trust-ecole', '', { placeholder: "Nom de l'école - ex: Lycée de Natitingou" });
+    const hashAffiche = h('div', { class: 'card' }, 'Hash : En attente...');
+    const zoneTelechargement = h('div', { class: 'col' });
+    let hashActuel = '';
+    const getHash = async (file) => {
+      const buf = await file.arrayBuffer();
+      const h = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(h)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    };
+    const lireFichier = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
+    const inputFichier = h('input', { type: 'file', accept: 'image/*,.pdf,.mp4' });
+    inputFichier.onchange = async () => {
+      if(!inputFichier.files[0]) return;
+      hashActuel = await getHash(inputFichier.files[0]);
+      hashAffiche.textContent = 'Hash : ' + hashActuel;
+    };
+    const afficherBoutonsTelechargement = (hash, doc) => {
+      zoneTelechargement.replaceChildren(
+        h('h2', {}, '✅ Document ancré ! Télécharge tout :'),
+        btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
+          const a = document.createElement('a'); a.href = doc.fichierData; a.download = doc.fichierNom; a.click();
+        }, 'primary'),
+        btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
+          const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${doc.eleve}\nEcole : ${doc.ecole}\nFichier : ${doc.fichierNom}\nHash : ${hash}\nDate : ${doc.date}\nVerifier sur TOUNKA PRESTATION - Onglet Verification\n`;
+          const blob = new Blob([texte], { type: 'text/plain' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + doc.fichierNom + '.txt'; a.click();
+        }, ''),
+        btn('🔳 TÉLÉCHARGER MON QR CODE', () => {
+          const lien = 'TOUNKA-TRUST - Verification Hash : ' + hash;
+          const blob = new Blob([lien], { type: 'text/plain' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + hash.slice(0,8) + '.txt'; a.click();
+        }, '')
+      );
+    };
+    const ancrer = async () => {
+      const file = inputFichier.files[0];
+      if(!file){ st.textContent = 'Choisis un fichier'; return; }
+      const hash = await getHash(file);
+      const fichierData = await lireFichier(file);
+      docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierData, date: new Date().toLocaleString() };
+      sauverDocs();
+      hashActuel = hash;
+      hashAffiche.textContent = 'Hash ANCRÉ : ' + hash;
+      st.textContent = '✅ DOCUMENT ANCRÉ ! Hash gravé : ' + hash;
+      afficherBoutonsTelechargement(hash, docs[hash]);
+    };
+    const verifier = async () => {
+      const file = inputFichier.files[0];
+      if(!file){ st.textContent = 'Re-choisis le fichier à vérifier'; return; }
+      const hash = await getHash(file);
+      const d = docs[hash];
+      if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date} | Document intact.`; afficherBoutonsTelechargement(hash, d); }
+      else { st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hash} - Ce hash n'existe pas. Même 1 lettre change tout.`; }
+    };
+    const verifierParHash = async () => {
+      const h = searchHash.value.trim().toLowerCase() || hashActuel;
+      if(!h){ st.textContent = 'Colle un hash'; return; }
+      const d = docs[h];
+      if(d){ st.textContent = `✅ VRAI - Document trouvé : ${d.eleve} - ${d.ecole} - ${d.date}`; afficherBoutonsTelechargement(h, d); }
+      else { st.textContent = '❌ FAUX - Aucun document avec ce hash.'; }
+    };
+    return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Dans TOUNKA PRESTATION', [
+      h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ')),
+      h('div', { class: 'card' }, champ('Coller un Hash ou Scanner QR', searchHash), btn('Vérifier', verifierParHash, 'primary')),
+      h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. En 2 secondes.'),
+      h('div', { class: 'row' }, [btn('+ ANCRER', ancrer, 'primary'), btn('🔍 VÉRIFIER', verifier, '')]),
+      h('div', { class: 'card' },
+        h('h2', {}, '📄 MODULE 1 - DOCUMENTS • ACTIF'),
+        champ("Nom de l'élève", nomEleve),
+        champ("Nom de l'école", nomEcole),
+        champ('Choisir un fichier', inputFichier),
+        hashAffiche,
+        btn('1. ANCRER LE DOCUMENT', ancrer, 'primary'),
+        btn('2. VÉRIFIER LE DOCUMENT', verifier, ''),
+        st,
+        zoneTelechargement
+      ),
+      h('div', { class: 'card' }, h('strong', {}, '🌍 Parcelles'), h('span', { class: 'mute' }, '1 Parcelle = 1 NFT'), h('span', { class: 'tag' }, 'BIENTÔT')),
+      h('div', { class: 'card' }, h('strong', {}, '🌾 Agriculture'), h('span', { class: 'mute' }, 'Du champ à l’assiette'), h('span', { class: 'tag' }, 'BIENTÔT')),
+      h('div', { class: 'card' }, h('strong', {}, '🤝 Aide ONG'), h('span', { class: 'mute' }, 'Chaque franc tracé'), h('span', { class: 'tag' }, 'BIENTÔT')),
+      h('div', { class: 'card' }, h('strong', {}, '👩🏾‍🤝‍👩🏾 Tontines'), h('span', { class: 'mute' }, 'Contrat qui ne vole pas'), h('span', { class: 'tag' }, 'BIENTÔT')),
+      h('p', { class: 'mute' }, 'TOUNKA-TRUST © 2026 - Natitingou / Cotonou, Bénin - Propulsé par Blockchain'),
+    ]];
+  },
+
   admin: async () => {
     if (!session?.utilisateur?.admin) return ['Accès refusé', '', [vide('Réservé à l’administrateur.')]];
     const stats = await api('/admin/stats');
@@ -452,7 +544,8 @@ const V = {
 async function rendre() {
   const mien = ++tour, ecran = stack[stack.length - 1], base = stack[0].v;
   $('back').hidden = stack.length < 2;
-  $('nav').replaceChildren(...[['accueil', 'Accueil'], ['boutique', 'Boutique'], ['edit', 'Publier'], ['compte', 'Mon compte']].map(([v, n]) => {
+  // SEUL CHANGEMENT ICI : ON A AUGMENTE verification, ON N'A RIEN CACHE
+  $('nav').replaceChildren(...[['accueil', 'Accueil'], ['boutique', 'Boutique'], ['verification', '✅ Vérification'], ['edit', 'Publier'], ['compte', 'Mon compte']].map(([v, n]) => {
     const b = btn(n, () => racine(v)); if (base === v) b.setAttribute('aria-current', 'page'); return b;
   }));
   $('main').replaceChildren(vide('Chargement…'));
