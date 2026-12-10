@@ -200,7 +200,7 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
-  // ================= NOUVEL ONGLET - TOUNKA-TRUST / VERIFICATION - ON AJOUTE, ON NE CACHE RIEN =================
+  // ================= OPTION A : VERIFICATION - VISIBLES MAIS GRISES, ON NE CACHE RIEN =================
   verification: () => {
     let docs = lire('tounka-trust-docs') || {};
     const sauverDocs = () => ecrire('tounka-trust-docs', docs);
@@ -209,8 +209,7 @@ const V = {
     const nomEleve = saisir('trust-eleve', '', { placeholder: "Nom de l'élève - ex: SALIFOU MOU" });
     const nomEcole = saisir('trust-ecole', '', { placeholder: "Nom de l'école - ex: Lycée de Natitingou" });
     const hashAffiche = h('div', { class: 'card' }, 'Hash : En attente...');
-    const zoneTelechargement = h('div', { class: 'col' });
-    let hashActuel = '';
+    let hashActuel = '', dernierHash = '';
     const getHash = async (file) => {
       const buf = await file.arrayBuffer();
       const h = await crypto.subtle.digest('SHA-256', buf);
@@ -218,54 +217,68 @@ const V = {
     };
     const lireFichier = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
     const inputFichier = h('input', { type: 'file', accept: 'image/*,.pdf,.mp4' });
+    let veutVerifier = false;
+
+    const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
+      const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
+      const a = document.createElement('a'); a.href = d.fichierData; a.download = d.fichierNom; a.click();
+      st.textContent = '✅ Ton document d’origine est retéléchargé : ' + d.fichierNom;
+    }, 'primary');
+    const btnCertificat = btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
+      const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
+      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nHash : ${h}\nDate : ${d.date}\nVerifier sur TOUNKA PRESTATION - Onglet Verification\n`;
+      const blob = new Blob([texte], { type: 'text/plain' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + d.fichierNom + '.txt'; a.click();
+      st.textContent = '✅ Certificat téléchargé.';
+    }, '');
+    const btnQR = btn('🔳 TÉLÉCHARGER MON QR CODE', () => {
+      const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
+      const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole;
+      const blob = new Blob([lien], { type: 'text/plain' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + h.slice(0,8) + '.txt'; a.click();
+      st.textContent = '✅ QR Code téléchargé. Tu peux l’imprimer et le coller sur ton contrat.';
+    }, '');
+
+    const griserBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = true; b.style.opacity = '0.45'; b.style.filter = 'grayscale(1)'; } };
+    const activerBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = false; b.style.opacity = '1'; b.style.filter = 'none'; } };
+    griserBoutons();
+
     inputFichier.onchange = async () => {
       if(!inputFichier.files[0]) return;
       hashActuel = await getHash(inputFichier.files[0]);
       hashAffiche.textContent = 'Hash : ' + hashActuel;
-    };
-    const afficherBoutonsTelechargement = (hash, doc) => {
-      zoneTelechargement.replaceChildren(
-        h('h2', {}, '✅ Document ancré ! Télécharge tout :'),
-        btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
-          const a = document.createElement('a'); a.href = doc.fichierData; a.download = doc.fichierNom; a.click();
-        }, 'primary'),
-        btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
-          const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${doc.eleve}\nEcole : ${doc.ecole}\nFichier : ${doc.fichierNom}\nHash : ${hash}\nDate : ${doc.date}\nVerifier sur TOUNKA PRESTATION - Onglet Verification\n`;
-          const blob = new Blob([texte], { type: 'text/plain' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + doc.fichierNom + '.txt'; a.click();
-        }, ''),
-        btn('🔳 TÉLÉCHARGER MON QR CODE', () => {
-          const lien = 'TOUNKA-TRUST - Verification Hash : ' + hash;
-          const blob = new Blob([lien], { type: 'text/plain' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + hash.slice(0,8) + '.txt'; a.click();
-        }, '')
-      );
+      if(veutVerifier){
+        veutVerifier = false;
+        const d = docs[hashActuel];
+        if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date}`; dernierHash = hashActuel; activerBoutons(); }
+        else { st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hashActuel}`; }
+      }
     };
     const ancrer = async () => {
       const file = inputFichier.files[0];
-      if(!file){ st.textContent = 'Choisis un fichier'; return; }
+      if(!file){ st.textContent = 'Choisis un fichier'; inputFichier.click(); return; }
       const hash = await getHash(file);
       const fichierData = await lireFichier(file);
       docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierData, date: new Date().toLocaleString() };
       sauverDocs();
-      hashActuel = hash;
+      hashActuel = hash; dernierHash = hash;
       hashAffiche.textContent = 'Hash ANCRÉ : ' + hash;
-      st.textContent = '✅ DOCUMENT ANCRÉ ! Hash gravé : ' + hash;
-      afficherBoutonsTelechargement(hash, docs[hash]);
+      st.textContent = '✅ DOCUMENT ANCRÉ ! Hash gravé : ' + hash + ' - Tes 3 boutons sont maintenant débloqués ci-dessous.';
+      activerBoutons();
     };
     const verifier = async () => {
       const file = inputFichier.files[0];
-      if(!file){ st.textContent = 'Re-choisis le fichier à vérifier'; return; }
+      if(!file){ veutVerifier = true; st.textContent = 'Choisis le fichier à vérifier...'; inputFichier.click(); return; }
       const hash = await getHash(file);
       const d = docs[hash];
-      if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date} | Document intact.`; afficherBoutonsTelechargement(hash, d); }
+      if(d){ st.textContent = `✅ VRAI - Élève : ${d.eleve} | École : ${d.ecole} | Ancré le ${d.date} | Document intact.`; dernierHash = hash; hashActuel = hash; activerBoutons(); }
       else { st.textContent = `❌ FAUX - DOCUMENT MODIFIÉ ! Hash : ${hash} - Ce hash n'existe pas. Même 1 lettre change tout.`; }
     };
     const verifierParHash = async () => {
       const h = searchHash.value.trim().toLowerCase() || hashActuel;
       if(!h){ st.textContent = 'Colle un hash'; return; }
       const d = docs[h];
-      if(d){ st.textContent = `✅ VRAI - Document trouvé : ${d.eleve} - ${d.ecole} - ${d.date}`; afficherBoutonsTelechargement(h, d); }
+      if(d){ st.textContent = `✅ VRAI - Document trouvé : ${d.eleve} - ${d.ecole} - ${d.date}`; dernierHash = h; hashActuel = h; activerBoutons(); }
       else { st.textContent = '❌ FAUX - Aucun document avec ce hash.'; }
     };
     return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Dans TOUNKA PRESTATION', [
@@ -281,8 +294,14 @@ const V = {
         hashAffiche,
         btn('1. ANCRER LE DOCUMENT', ancrer, 'primary'),
         btn('2. VÉRIFIER LE DOCUMENT', verifier, ''),
-        st,
-        zoneTelechargement
+        st
+      ),
+      h('div', { class: 'card' },
+        h('h2', {}, '📥 MES TÉLÉCHARGEMENTS'),
+        h('p', { class: 'mute' }, 'Les boutons sont grisés au début. Après avoir ancré, ils deviennent colorés, tu peux cliquer.'),
+        btnRetelchargerDoc,
+        btnCertificat,
+        btnQR
       ),
       h('div', { class: 'card' }, h('strong', {}, '🌍 Parcelles'), h('span', { class: 'mute' }, '1 Parcelle = 1 NFT'), h('span', { class: 'tag' }, 'BIENTÔT')),
       h('div', { class: 'card' }, h('strong', {}, '🌾 Agriculture'), h('span', { class: 'mute' }, 'Du champ à l’assiette'), h('span', { class: 'tag' }, 'BIENTÔT')),
