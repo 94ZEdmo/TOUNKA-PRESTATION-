@@ -20,7 +20,6 @@ const sauverBandeaux = () => ecrire('tounka-bandeaux', bandeaux);
 function bandeauAccueil(){ const s=document.createElement('span'); s.textContent=bandeaux.accueil; return h('div',{class:'bandeau bandeau-accueil'}, s); }
 function bandeauBoutique(){ const s=document.createElement('span'); s.textContent=bandeaux.boutique; return h('div',{class:'bandeau bandeau-boutique'}, s); }
 
-// ===== PI VIA pi.js - PAS DE Pi.init ICI, C'EST pi.js QUI GERE =====
 async function seConnecterAvecPi(st){
   try{
     st.textContent = 'Connexion avec Pi... Ne ferme pas.';
@@ -200,7 +199,6 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
-  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON - TEXTES ENLEVES, FONCTIONS GARDEES =================
   verification: () => {
     const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
     const CONTRACT_ABI = [
@@ -226,19 +224,66 @@ const V = {
     const inputFichier = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.avi,.mp3,.wav,.zip,.rar' });
     let veutVerifier = false;
 
-    // ===== FONCTION GARDEE : OUVRIR METAMASK TOUT SEUL =====
+    // ===== GRANDE MÉMOIRE - GARDE LES GROS FICHIERS, PEU IMPORTE LA TAILLE =====
+    const ouvrirDB = () => new Promise((ok, ko) => {
+      const req = indexedDB.open('tounka-trust-db', 1);
+      req.onupgradeneeded = () => { try{ req.result.createObjectStore('fichiers'); }catch{} };
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => ko(req.error);
+    });
+    const sauverFichierGros = async (hash, file) => {
+      try{
+        const db = await ouvrirDB();
+        await new Promise((ok, ko) => {
+          const tx = db.transaction('fichiers', 'readwrite');
+          tx.objectStore('fichiers').put(file, hash);
+          tx.oncomplete = ok; tx.onerror = () => ko(tx.error);
+        });
+      }catch(e){ console.log('IndexedDB erreur', e); }
+    };
+    const lireFichierGros = async (hash) => {
+      try{
+        const db = await ouvrirDB();
+        return await new Promise((ok, ko) => {
+          const tx = db.transaction('fichiers', 'readonly');
+          const req = tx.objectStore('fichiers').get(hash);
+          req.onsuccess = () => ok(req.result);
+          req.onerror = () => ko(req.error);
+        });
+      }catch(e){ return null; }
+    };
+
     const ouvrirDansMetaMask = () => {
       const site = window.location.host + window.location.pathname;
-      const lien = 'https://metamask.app.link/dapp/' + site;
-      window.location.href = lien;
+      window.location.href = 'https://metamask.app.link/dapp/' + site;
     };
     const btnOuvrirMetaMask = btn('🦊 OUVRIR DANS METAMASK', ouvrirDansMetaMask, 'primary');
 
-    const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
+    const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', async () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      if(!d.fichierData){ st.textContent = 'Fichier trop gros pour être gardé dans le téléphone. Utilise ton fichier d’origine, son Hash est déjà ancré sur Polygon : ' + h; return; }
-      const a = document.createElement('a'); a.href = d.fichierData; a.download = d.fichierNom; a.click();
-      st.textContent = '✅ Ton document d’origine est retéléchargé : ' + d.fichierNom;
+      // 1. Grande mémoire d'abord, peu importe la taille
+      const gros = await lireFichierGros(h);
+      if(gros){
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(gros);
+        a.download = d.fichierNom || gros.name || 'document';
+        a.click();
+        st.textContent = '✅ Ton document d’origine est retéléchargé : ' + a.download;
+        return;
+      }
+      // 2. Petite mémoire
+      if(d.fichierData){
+        const a = document.createElement('a'); a.href = d.fichierData; a.download = d.fichierNom; a.click();
+        st.textContent = '✅ Ton document d’origine est retéléchargé : ' + d.fichierNom;
+        return;
+      }
+      // 3. Fichier encore choisi
+      if(inputFichier.files[0]){
+        const a = document.createElement('a'); a.href = URL.createObjectURL(inputFichier.files[0]); a.download = inputFichier.files[0].name; a.click();
+        st.textContent = '✅ Ton document d’origine est retéléchargé : ' + inputFichier.files[0].name;
+        return;
+      }
+      st.textContent = 'Ce document a été ancré avant la correction, il n’a pas été gardé. Pour les prochains, TOUNKA va le garder, peu importe la taille.';
     }, 'primary');
     const btnCertificat = btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
@@ -259,43 +304,26 @@ const V = {
     const activerBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = false; b.style.opacity = '1'; b.style.filter = 'none'; } };
     griserBoutons();
 
-    // ===== SERVEURS POLYGON DE SECOURS - polygon-rpc.com EST MORT (401) =====
-    const RPCS_POLYGON = [
-      'https://rpc.ankr.com/polygon',
-      'https://polygon-bor-rpc.publicnode.com',
-      'https://1rpc.io/matic',
-      'https://polygon.llamarpc.com'
-    ];
+    const RPCS_POLYGON = ['https://rpc.ankr.com/polygon','https://polygon-bor-rpc.publicnode.com','https://1rpc.io/matic','https://polygon.llamarpc.com'];
     const mettreSurPolygon = async () => {
       if(!window.ethereum) return;
-      try{
-        await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x89' }] });
-      }catch(e){
-        if(e.code === 4902){
-          await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{ chainId: '0x89', chainName: 'Polygon Mainnet', nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 }, rpcUrls: ['https://rpc.ankr.com/polygon'], blockExplorerUrls: ['https://polygonscan.com'] }] });
-        }
-      }
+      try{ await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x89' }] }); }
+      catch(e){ if(e.code === 4902){ await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{ chainId: '0x89', chainName: 'Polygon Mainnet', nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 }, rpcUrls: ['https://rpc.ankr.com/polygon'], blockExplorerUrls: ['https://polygonscan.com'] }] }); } }
     };
-    // LECTURE = VÉRIFIER - MARCHE PARTOUT, DANS CHROME, SANS METAMASK, SANS CHOISIR DE RESEAU
     const getContractLecture = async () => {
-      let derniereErreur = null;
       for(const rpc of RPCS_POLYGON){
         try{
           const provider = new window.ethers.JsonRpcProvider(rpc);
           const contract = new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
           await provider.getBlockNumber();
           return contract;
-        }catch(e){ derniereErreur = e; }
+        }catch(e){}
       }
       throw new Error('Serveurs Polygon en panne, réessaie dans 1 min.');
     };
-    // ECRITURE = ANCRER - LÀ OUI, IL FAUT METAMASK, ÇA OUVRE METAMASK TOUT SEUL
     const getContractEcriture = async () => {
       if(!window.ethers) throw new Error('Ethers non chargé.');
-      if(!window.ethereum){
-        ouvrirDansMetaMask();
-        throw new Error('Ouverture de MetaMask... Re-clique sur ANCRER dans MetaMask.');
-      }
+      if(!window.ethereum){ ouvrirDansMetaMask(); throw new Error('Ouverture de MetaMask... Re-clique sur ANCRER dans MetaMask.'); }
       await mettreSurPolygon();
       const provider = new window.ethers.BrowserProvider(window.ethereum);
       const signer = await provider.getSigner();
@@ -322,6 +350,8 @@ const V = {
       try{
         st.textContent = 'Calcul du Hash...';
         const hash = await getHash(file);
+        // ON GARDE LE FICHIER DANS LA GRANDE MÉMOIRE, PEU IMPORTE LA TAILLE
+        await sauverFichierGros(hash, file);
         let fichierData = '';
         if(file.size < 4000000){ fichierData = await lireFichier(file); }
         st.textContent = 'Ouverture de MetaMask...';
@@ -374,7 +404,6 @@ const V = {
     return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Sur Polygon Mainnet, le vrai', [
       h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ • POLYGON MAINNET')),
       h('div', { class: 'card' }, lienContrat),
-      // TEXTE ENLEVE, FONCTION GARDEE : juste le bouton, sans les textes d'explication
       h('div', { class: 'card' }, btnOuvrirMetaMask),
       h('div', { class: 'card' }, champ('Coller un Hash ou Scanner QR', searchHash), btn('Vérifier', verifierParHash, 'primary')),
       h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. Sur Polygon, le vrai.'),
@@ -385,7 +414,6 @@ const V = {
         champ("Nom de l'école", nomEcole),
         champ('Choisir un fichier', inputFichier),
         infoFichier,
-        // TEXTE ENLEVE ICI : on a enlevé "Tu peux ancrer tout : PDF | Word..." - la fonction accepte toujours tout
         hashAffiche,
         btn('1. ANCRER LE DOCUMENT SUR POLYGON', ancrer, 'primary'),
         btn('2. VÉRIFIER LE DOCUMENT SUR POLYGON', verifier, ''),
