@@ -200,7 +200,7 @@ const V = {
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
 
-  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON MAINNET + OPTION A =================
+  // ================= TOUNKA-TRUST - VRAI CONTRAT POLYGON + TOUS TYPES DE DOCUMENTS =================
   verification: () => {
     const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
     const CONTRACT_ABI = [
@@ -214,6 +214,7 @@ const V = {
     const nomEleve = saisir('trust-eleve', '', { placeholder: "Nom de l'élève - ex: SALIFOU MOU" });
     const nomEcole = saisir('trust-ecole', '', { placeholder: "Nom de l'école - ex: Lycée de Natitingou" });
     const hashAffiche = h('div', { class: 'card' }, 'Hash : En attente...');
+    const infoFichier = h('div', { class: 'card' }, 'Aucun fichier choisi - PDF, Word, Excel, Image, Vidéo, Audio, tout.');
     const lienContrat = h('a', { class: 'link', href: 'https://polygonscan.com/address/' + CONTRACT_ADDRESS, target: '_blank', rel: 'noopener' }, 'Voir mon contrat sur Polygonscan : ' + CONTRACT_ADDRESS.slice(0,10) + '...');
     let hashActuel = '', dernierHash = '';
     const getHash = async (file) => {
@@ -222,24 +223,26 @@ const V = {
       return Array.from(new Uint8Array(h)).map(b=>b.toString(16).padStart(2,'0')).join('');
     };
     const lireFichier = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
-    const inputFichier = h('input', { type: 'file', accept: 'image/*,.pdf,.mp4' });
+    // ===== ICI : TOUS LES TYPES - PDF, WORD, EXCEL, IMAGE, VIDEO, AUDIO =====
+    const inputFichier = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.avi,.mp3,.wav,.zip,.rar' });
     let veutVerifier = false;
 
     const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
+      if(!d.fichierData){ st.textContent = 'Fichier trop gros pour être gardé dans le téléphone. Utilise ton fichier d’origine, son Hash est déjà ancré sur Polygon : ' + h; return; }
       const a = document.createElement('a'); a.href = d.fichierData; a.download = d.fichierNom; a.click();
       st.textContent = '✅ Ton document d’origine est retéléchargé : ' + d.fichierNom;
     }, 'primary');
     const btnCertificat = btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nHash : ${h}\nDate : ${d.date}\nContrat : ${CONTRACT_ADDRESS}\nVerifier sur https://polygonscan.com/address/${CONTRACT_ADDRESS}\n`;
+      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nType : ${d.fichierType || ''}\nTaille : ${d.fichierTaille || ''}\nHash : ${h}\nDate : ${d.date}\nContrat : ${CONTRACT_ADDRESS}\nVerifier sur https://polygonscan.com/address/${CONTRACT_ADDRESS}\n`;
       const blob = new Blob([texte], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + d.fichierNom + '.txt'; a.click();
       st.textContent = '✅ Certificat téléchargé.';
     }, '');
     const btnQR = btn('🔳 TÉLÉCHARGER MON QR CODE', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole + '\nContrat : ' + CONTRACT_ADDRESS;
+      const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole + '\nFichier : ' + d.fichierNom + '\nContrat : ' + CONTRACT_ADDRESS;
       const blob = new Blob([lien], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + h.slice(0,8) + '.txt'; a.click();
       st.textContent = '✅ QR Code téléchargé. Tu peux l’imprimer et le coller sur ton contrat.';
@@ -260,30 +263,39 @@ const V = {
       return new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
     };
 
+    const afficherInfoFichier = (file) => {
+      const tailleMo = (file.size / 1024 / 1024).toFixed(2);
+      infoFichier.textContent = `Fichier : ${file.name} | Type : ${file.type || 'Inconnu'} | Taille : ${tailleMo} Mo - Prêt à ancrer sur Polygon.`;
+    };
+
     inputFichier.onchange = async () => {
       if(!inputFichier.files[0]) return;
-      hashActuel = await getHash(inputFichier.files[0]);
+      const file = inputFichier.files[0];
+      afficherInfoFichier(file);
+      hashActuel = await getHash(file);
       hashAffiche.textContent = 'Hash : ' + hashActuel;
       if(veutVerifier){ veutVerifier = false; verifier(); }
     };
 
     const ancrer = async () => {
       const file = inputFichier.files[0];
-      if(!file){ st.textContent = 'Choisis un fichier'; inputFichier.click(); return; }
+      if(!file){ st.textContent = 'Choisis un fichier - PDF, Word, Excel, Image, Vidéo, Audio, tout.'; inputFichier.click(); return; }
       try{
         st.textContent = 'Calcul du Hash...';
         const hash = await getHash(file);
-        const fichierData = await lireFichier(file);
+        // Si le fichier est trop gros (vidéo), on ne le garde pas dans le téléphone, on garde juste le Hash sur Polygon
+        let fichierData = '';
+        if(file.size < 4000000){ fichierData = await lireFichier(file); }
         st.textContent = 'Connexion à MetaMask sur Polygon Mainnet... Confirme dans MetaMask, tu paies en vrai POL.';
         const contract = await getContract(true);
         const tx = await contract.ancrer(hash, nomEleve.value || '', nomEcole.value || '', file.name);
         st.textContent = 'Transaction envoyée sur Polygon : ' + tx.hash + ' - Attends confirmation...';
         await tx.wait();
-        docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierData, date: new Date().toLocaleString(), tx: tx.hash };
+        docs[hash] = { eleve: nomEleve.value, ecole: nomEcole.value, fichierNom: file.name, fichierType: file.type, fichierTaille: (file.size/1024/1024).toFixed(2)+' Mo', fichierData, date: new Date().toLocaleString(), tx: tx.hash };
         sauverDocs();
         hashActuel = hash; dernierHash = hash;
         hashAffiche.textContent = 'Hash ANCRÉ sur Polygon : ' + hash;
-        st.textContent = '✅ DOCUMENT ANCRÉ SUR POLYGON ! Tx : ' + tx.hash + ' - Tes 3 boutons sont débloqués ci-dessous.';
+        st.textContent = '✅ DOCUMENT ANCRÉ SUR POLYGON ! (' + file.name + ') Tx : ' + tx.hash + ' - Tes 3 boutons sont débloqués ci-dessous.';
         activerBoutons();
       }catch(e){ st.textContent = 'Ancrage annulé / erreur : ' + e.message; }
     };
@@ -325,13 +337,15 @@ const V = {
       h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ • POLYGON MAINNET')),
       h('div', { class: 'card' }, lienContrat),
       h('div', { class: 'card' }, champ('Coller un Hash ou Scanner QR', searchHash), btn('Vérifier', verifierParHash, 'primary')),
-      h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. Sur Polygon, le vrai.'),
+      h('p', { class: 'card' }, 'Plus de faux documents à Natitingou - Ancrez, Vérifiez, Faites confiance. Sur Polygon, le vrai. Tous types : PDF, Word, Excel, Image, Vidéo, Audio.'),
       h('div', { class: 'row' }, [btn('+ ANCRER SUR POLYGON', ancrer, 'primary'), btn('🔍 VÉRIFIER SUR POLYGON', verifier, '')]),
       h('div', { class: 'card' },
-        h('h2', {}, '📄 MODULE 1 - DOCUMENTS • ACTIF • POLYGON'),
+        h('h2', {}, '📄 MODULE 1 - DOCUMENTS • ACTIF • POLYGON • TOUS TYPES'),
         champ("Nom de l'élève", nomEleve),
         champ("Nom de l'école", nomEcole),
-        champ('Choisir un fichier', inputFichier),
+        champ('Choisir un fichier - PDF, Word, Excel, PowerPoint, Image, Vidéo, Audio, tout', inputFichier),
+        infoFichier,
+        h('p', { class: 'mute' }, 'Tu peux ancrer tout : 📄 PDF | 📝 Word .doc .docx | 📊 Excel .xls .xlsx | 📊 PowerPoint | 🖼️ Photo .jpg .png | 🎥 Vidéo .mp4 .mov | 🎵 Audio .mp3 | 📦 ZIP'),
         hashAffiche,
         btn('1. ANCRER LE DOCUMENT SUR POLYGON', ancrer, 'primary'),
         btn('2. VÉRIFIER LE DOCUMENT SUR POLYGON', verifier, ''),
