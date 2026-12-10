@@ -1,1 +1,27 @@
-{ "name": "TOUNKA PRESTATION", "short_name": "TOUNKA", "lang": "fr", "start_url": "/", "display": "standalone", "background_color": "#F4F6FA", "theme_color": "#1E2A5A", "icons": [] }
+{
+  "name": "TOUNKA PRESTATION",
+  "short_name": "TOUNKA",
+  "description": "TOUNKA PRESTATION - Gratuit - Trouvez le meilleur artisan près de chez vous. Carreleur, Plombier, Électricien, Menuisier. TOUNKA-TRUST - Vérifiez vos documents sur Polygon.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0f7a4a",
+  "lang": "fr",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
