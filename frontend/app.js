@@ -1,5 +1,5 @@
 'use strict';
-// Front-end TOUNKA PRESTATION - COMPLET CORRIGÉ
+// Front-end TOUNKA PRESTATION - COMPLET CORRIGÉ - COMME AZO - VRAI PI
 let REF = { metiers: [], lieux: {} };
 const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -62,6 +62,7 @@ async function confirmerReception(id, st){
   rendre();
 }
 
+// COMME AZO : pas de mode local pi-, si 401 on déconnecte
 async function api(chemin, methode = 'GET', corps) {
   let r;
   try {
@@ -72,9 +73,8 @@ async function api(chemin, methode = 'GET', corps) {
     });
   } catch { throw new Error('Pas de connexion au serveur. Vérifiez votre réseau.'); }
   const d = await r.json().catch(() => ({}));
-  const estSessionPi = session && String(session.jeton || '').startsWith('pi-');
-  if (r.status === 401 && session && !chemin.startsWith('/auth') && !estSessionPi) { session = null; ecrire('tounka-session', null); }
-  if (!r.ok) throw new Error(d.erreur || 'Erreur du serveur.');
+  if (r.status === 401 && session && !chemin.startsWith('/auth')) { session = null; ecrire('tounka-session', null); }
+  if (!r.ok) throw new Error(d.erreur || d.error || 'Erreur du serveur.');
   return d;
 }
 
