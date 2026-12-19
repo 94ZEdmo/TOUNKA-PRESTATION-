@@ -1,5 +1,5 @@
 'use strict';
-// Front-end TOUNKA PRESTATION. Tout texte saisi est inséré comme texte, jamais comme HTML.
+// Front-end TOUNKA PRESTATION - COMPLET CORRIGÉ
 let REF = { metiers: [], lieux: {} };
 const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -25,6 +25,7 @@ async function seConnecterAvecPi(st){
     st.textContent = 'Connexion avec Pi... Ne ferme pas.';
     if(!window.TOUNKA_PI) throw new Error("pi.js non chargé. Vérifie index.html");
     const d = await window.TOUNKA_PI.tounkaConnectPi();
+    if(!d || !d.utilisateur || !d.utilisateur.nom) throw new Error("Pi n'a pas renvoyé ton nom. Réessaie.");
     session = d;
     ecrire('tounka-session', session);
     st.textContent = 'Bienvenue ' + d.utilisateur.nom + ' (Pi)';
@@ -40,16 +41,18 @@ async function payerEnPi(article, vendeur, st){
   const pourVendeur = montantPi - commission;
   try{
     if(!window.TOUNKA_PI) throw new Error("pi.js non chargé");
-    if(st) st.textContent = 'Paiement Pi réel en cours... Ne ferme pas.';
-    await window.TOUNKA_PI.tounkaPayerPi(montantPi, 'TOUNKA : ' + article.n, { app: 'tounka', article: article.n, vendeur: vendeur.nom, vendeurTel: vendeur.tel });
+    if(!session) throw new Error("Connecte-toi d'abord avec Pi");
+    if(st) st.textContent = 'Paiement Pi en cours... Ne ferme pas.';
+    const resPaiement = await window.TOUNKA_PI.tounkaPayerPi(montantPi, 'TOUNKA : ' + article.n, { app: 'tounka', article: article.n, vendeur: vendeur.nom, vendeurTel: vendeur.tel });
+    console.log("Paiement Pi OK", resPaiement);
     commandesPi.push({ id: Date.now(), article: article.n, vendeur: vendeur.nom, telVendeur: vendeur.tel, client: session?.utilisateur?.nom || 'Client Pi', montant: montantPi, commission: commission, pourVendeur: pourVendeur, statut: 'En attente - Pi bloqué chez TOUNKA', date: new Date().toLocaleDateString() });
     sauverCommandesPi();
-    if(st) st.textContent = `Vrai paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
+    if(st) st.textContent = `Paiement de ${montantPi} Pi reçu par TOUNKA ! Le vendeur doit livrer. Après livraison, tu cliques sur "J'ai reçu".`;
     setTimeout(()=>racine('compte'), 800);
-  }catch(e){ if(st) st.textContent = 'Paiement Pi annulé : ' + e.message; }
+  }catch(e){ console.log("Paiement Pi erreur", e); if(st) st.textContent = 'Paiement Pi annulé : ' + e.message; }
 }
 async function confirmerReception(id, st){
-  try { await fetch('/api/pi/livrer', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ id }) }); } catch {}
+  try { await fetch('/api/pi/livrer', { method:'POST', headers:{'Content-Type':'application/json', ...(session && {Authorization:'Bearer '+session.jeton})}, body: JSON.stringify({ id }) }).catch(()=>{}); } catch {}
   const c = commandesPi.find(x=>x.id===id);
   if(c){
     c.statut = 'Livré - TOUNKA a envoyé ' + c.pourVendeur.toFixed(2) + ' Pi au vendeur';
@@ -69,7 +72,8 @@ async function api(chemin, methode = 'GET', corps) {
     });
   } catch { throw new Error('Pas de connexion au serveur. Vérifiez votre réseau.'); }
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401 && session && !chemin.startsWith('/auth')) { session = null; ecrire('tounka-session', null); }
+  const estSessionPi = session && String(session.jeton || '').startsWith('pi-');
+  if (r.status === 401 && session && !chemin.startsWith('/auth') && !estSessionPi) { session = null; ecrire('tounka-session', null); }
   if (!r.ok) throw new Error(d.erreur || 'Erreur du serveur.');
   return d;
 }
@@ -147,7 +151,6 @@ const V = {
     const fixer = (quartier) => { lieu = { pays, ville, quartier }; ecrire('tounka-lieu', lieu); racine('accueil'); };
     return ['Choisissez votre quartier', `Étape 3 sur 3 · ${ville}`, [...(REF.lieux[pays][ville] || []).map((q) => btn(q, () => fixer(q))), saisieLibre('Autre quartier', fixer)]];
   },
-
   accueil: () => {
     const grille = h('div', { class: 'grid' }, REF.metiers.map((m) => btn(m, () => go('liste', { m }))));
     const q = saisir('q', '', { type: 'search', placeholder: 'Ex. : carreleur, porte, Akpakpa', maxlength: 60 });
@@ -178,7 +181,6 @@ const V = {
       h('p', { class: 'mute' }, 'Clique pour voir tous les profils déjà publiés, avec leurs photos.'),
       champ('Rechercher', q), res]];
   },
-
   ia: () => {
     const input = saisir('ia-q', '', { placeholder: 'Ex: mon frigo ne marche plus, je veux un photographe...', maxlength: 200 });
     const res = h('div', { class: 'col' });
@@ -198,7 +200,6 @@ const V = {
     input.onkeydown = (e) => { if (e.key === 'Enter') demander(); };
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
   },
-
   verification: () => {
     const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
     const CONTRACT_ABI = [
@@ -223,8 +224,6 @@ const V = {
     const lireFichier = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
     const inputFichier = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.avi,.mp3,.wav,.zip,.rar' });
     let veutVerifier = false;
-
-    // ===== GRANDE MÉMOIRE - GARDE LES GROS FICHIERS, PEU IMPORTE LA TAILLE =====
     const ouvrirDB = () => new Promise((ok, ko) => {
       const req = indexedDB.open('tounka-trust-db', 1);
       req.onupgradeneeded = () => { try{ req.result.createObjectStore('fichiers'); }catch{} };
@@ -252,16 +251,13 @@ const V = {
         });
       }catch(e){ return null; }
     };
-
     const ouvrirDansMetaMask = () => {
       const site = window.location.host + window.location.pathname;
       window.location.href = 'https://metamask.app.link/dapp/' + site;
     };
     const btnOuvrirMetaMask = btn('🦊 OUVRIR DANS METAMASK', ouvrirDansMetaMask, 'primary');
-
     const btnRetelchargerDoc = btn('📄 RETÉLÉCHARGER MON DOCUMENT D’ORIGINE', async () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      // 1. Grande mémoire d'abord, peu importe la taille
       const gros = await lireFichierGros(h);
       if(gros){
         const a = document.createElement('a');
@@ -271,23 +267,21 @@ const V = {
         st.textContent = '✅ Ton document d’origine est retéléchargé : ' + a.download;
         return;
       }
-      // 2. Petite mémoire
       if(d.fichierData){
         const a = document.createElement('a'); a.href = d.fichierData; a.download = d.fichierNom; a.click();
         st.textContent = '✅ Ton document d’origine est retéléchargé : ' + d.fichierNom;
         return;
       }
-      // 3. Fichier encore choisi
       if(inputFichier.files[0]){
         const a = document.createElement('a'); a.href = URL.createObjectURL(inputFichier.files[0]); a.download = inputFichier.files[0].name; a.click();
         st.textContent = '✅ Ton document d’origine est retéléchargé : ' + inputFichier.files[0].name;
         return;
       }
-      st.textContent = 'Ce document a été ancré avant la correction, il n’a pas été gardé. Pour les prochains, TOUNKA va le garder, peu importe la taille.';
+      st.textContent = 'Ce document a été ancré avant la correction, il n’a pas été gardé.';
     }, 'primary');
     const btnCertificat = btn('📜 TÉLÉCHARGER MON CERTIFICAT', () => {
       const h = dernierHash || hashActuel; const d = docs[h]; if(!d) return;
-      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nType : ${d.fichierType || ''}\nTaille : ${d.fichierTaille || ''}\nHash : ${h}\nDate : ${d.date}\nContrat : ${CONTRACT_ADDRESS}\nVerifier sur https://polygonscan.com/address/${CONTRACT_ADDRESS}\n`;
+      const texte = `CERTIFICAT TOUNKA-TRUST\n\nNom : ${d.eleve}\nEcole : ${d.ecole}\nFichier : ${d.fichierNom}\nHash : ${h}\nDate : ${d.date}\nContrat : ${CONTRACT_ADDRESS}\n`;
       const blob = new Blob([texte], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Certificat-TOUNKA-TRUST-' + d.fichierNom + '.txt'; a.click();
       st.textContent = '✅ Certificat téléchargé.';
@@ -297,13 +291,11 @@ const V = {
       const lien = 'TOUNKA-TRUST - Verification Hash : ' + h + '\nEleve : ' + d.eleve + '\nEcole : ' + d.ecole + '\nFichier : ' + d.fichierNom + '\nContrat : ' + CONTRACT_ADDRESS;
       const blob = new Blob([lien], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'QR-TOUNKA-TRUST-' + h.slice(0,8) + '.txt'; a.click();
-      st.textContent = '✅ QR Code téléchargé. Tu peux l’imprimer et le coller sur ton contrat.';
+      st.textContent = '✅ QR Code téléchargé.';
     }, '');
-
     const griserBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = true; b.style.opacity = '0.45'; b.style.filter = 'grayscale(1)'; } };
     const activerBoutons = () => { for(const b of [btnRetelchargerDoc, btnCertificat, btnQR]){ b.disabled = false; b.style.opacity = '1'; b.style.filter = 'none'; } };
     griserBoutons();
-
     const RPCS_POLYGON = ['https://rpc.ankr.com/polygon','https://polygon-bor-rpc.publicnode.com','https://1rpc.io/matic','https://polygon.llamarpc.com'];
     const mettreSurPolygon = async () => {
       if(!window.ethereum) return;
@@ -329,12 +321,10 @@ const V = {
       const signer = await provider.getSigner();
       return new window.ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
     };
-
     const afficherInfoFichier = (file) => {
       const tailleMo = (file.size / 1024 / 1024).toFixed(2);
       infoFichier.textContent = `Fichier : ${file.name} | Taille : ${tailleMo} Mo`;
     };
-
     inputFichier.onchange = async () => {
       if(!inputFichier.files[0]) return;
       const file = inputFichier.files[0];
@@ -343,14 +333,12 @@ const V = {
       hashAffiche.textContent = 'Hash : ' + hashActuel;
       if(veutVerifier){ veutVerifier = false; verifier(); }
     };
-
     const ancrer = async () => {
       const file = inputFichier.files[0];
       if(!file){ st.textContent = 'Choisis un fichier.'; inputFichier.click(); return; }
       try{
         st.textContent = 'Calcul du Hash...';
         const hash = await getHash(file);
-        // ON GARDE LE FICHIER DANS LA GRANDE MÉMOIRE, PEU IMPORTE LA TAILLE
         await sauverFichierGros(hash, file);
         let fichierData = '';
         if(file.size < 4000000){ fichierData = await lireFichier(file); }
@@ -367,7 +355,6 @@ const V = {
         activerBoutons();
       }catch(e){ st.textContent = 'Ancrage annulé / erreur : ' + e.message; }
     };
-
     const verifier = async () => {
       const file = inputFichier.files[0];
       if(!file){ veutVerifier = true; st.textContent = 'Choisis le fichier à vérifier...'; inputFichier.click(); return; }
@@ -386,7 +373,6 @@ const V = {
         }
       }catch(e){ st.textContent = 'Erreur vérification : ' + e.message; }
     };
-
     const verifierParHash = async () => {
       const h = searchHash.value.trim().toLowerCase() || hashActuel;
       if(!h){ st.textContent = 'Colle un hash'; return; }
@@ -400,7 +386,6 @@ const V = {
         } else { st.textContent = '❌ FAUX - Aucun document avec ce hash sur Polygon.'; }
       }catch(e){ st.textContent = 'Erreur : ' + e.message; }
     };
-
     return ['🛡️ TOUNKA-TRUST - Vérification', 'La Confiance de Natitingou • Sur Polygon Mainnet, le vrai', [
       h('div', { class: 'card' }, h('strong', {}, 'BLOCKCHAIN • VÉRIFIABLE • SÉCURISÉ • POLYGON MAINNET')),
       h('div', { class: 'card' }, lienContrat),
@@ -433,7 +418,6 @@ const V = {
       h('p', { class: 'mute' }, 'TOUNKA-TRUST © 2026 - Natitingou / Cotonou, Bénin - Propulsé par Polygon Mainnet'),
     ]];
   },
-
   admin: async () => {
     if (!session?.utilisateur?.admin) return ['Accès refusé', '', [vide('Réservé à l’administrateur.')]];
     const stats = await api('/admin/stats');
@@ -473,21 +457,18 @@ const V = {
       btn('Voir mes commandes Pi', () => go('compte'), 'primary')
     ]];
   },
-
   liste: async ({ m, page = 0 }) => {
     const { profils, suite } = await api('/profils?' + filtres({ type: 'artisan', metier: m, page }));
     return [m, 'Les plus proches de vous en premier', [
       ...(profils.length ? profils.map(fiche) : [vide('Aucun profil pour ce métier.'), btn('Créer un profil', () => go('edit'), 'primary')]),
       suite && btn('Voir plus', () => go('liste', { m, page: page + 1 }))]];
   },
-
   'tous-artisans': async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?type=artisan&page=' + page);
     return ['Tous les Artisans', 'Tous les artisans qui ont publié leur profil', [
       ...(profils.length ? profils.map(fiche) : [vide('Aucun artisan pour le moment. Sois le premier !'), btn('Créer un profil', () => go('edit'), 'primary')]),
       suite && btn('Voir plus', () => go('tous-artisans', { page: page + 1 }))]];
   },
-
   'tous-vendeurs': async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?type=vendeur&page=' + page);
     return ['Tous les Vendeurs', 'Tous les vendeurs qui ont publié leur profil', [
@@ -498,7 +479,6 @@ const V = {
       )) : [vide('Aucun vendeur pour le moment.')]),
       suite && btn('Voir plus', () => go('tous-vendeurs', { page: page + 1 }))]];
   },
-
   boutique: async ({ page = 0 }) => {
     const { profils, suite } = await api('/profils?type=vendeur&page=' + page);
     const stB = statut();
@@ -518,7 +498,6 @@ const V = {
     }));
     return ['Matériel et accessoires', 'Articles des vendeurs', [bandeauBoutique(), stB, ...(articles.length ? articles : [vide('Aucun article pour le moment.')]), suite && btn('Voir plus', () => go('boutique', { page: page + 1 }))]];
   },
-
   profil: async ({ id }) => {
     const p = await api('/profils/' + id);
     const st = statut();
@@ -538,7 +517,6 @@ const V = {
         action('Envoyer le signalement', st, async () => { await api('/signalements', 'POST', { profilId: id, motif: motif.value }); st.textContent = 'Signalement envoyé.'; motif.value = ''; }, '')),
       st]];
   },
-
   demande: async ({ id, objet }) => {
     if (!session) return V.connexion();
     const p = await api('/profils/' + id);
@@ -547,7 +525,6 @@ const V = {
       action('Envoyer la demande', st, async () => { await api('/demandes', 'POST', { profilId: id, message: t.value }); racine('compte'); }),
       btn('🟣 Payer en Pi via TOUNKA', () => payerEnPi({ n: objet || 'Prestation', prixPi: 1 }, p, st), ''), st]];
   },
-
   connexion: () => {
     const nom = saisir('nom', '', { autocomplete: 'name', maxlength: 80, placeholder: 'Ex : Moussiliou Tounka' });
     const telLogin = saisir('tel-login', '', { type: 'tel', autocomplete: 'tel', placeholder: '229 01 …' });
@@ -580,7 +557,6 @@ const V = {
       action('Créer mon compte', st, () => entrer('inscription'), ''),
       st]];
   },
-
   compte: async () => {
     if (!session) return V.connexion();
     const [miens, demandes, signalements] = await Promise.all([
@@ -620,7 +596,6 @@ const V = {
       st,
       btn('Se déconnecter', async () => { await api('/auth/deconnexion', 'POST').catch(() => {}); session = null; ecrire('tounka-session', null); racine('accueil'); })]];
   },
-
   edit: async ({ id }) => {
     if (!session) return V.connexion();
     const v = id ? await api('/profils/' + id) : { type: 'artisan', nom: '', metier: REF.metiers[0], pays: 'Bénin', ville: '', quartier: '', ...lieu, tel: session.utilisateur.tel, description: '', offres: [], photo: '' };
