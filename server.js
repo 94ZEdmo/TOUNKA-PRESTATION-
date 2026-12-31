@@ -1,4 +1,4 @@
-// Serveur TOUNKA PRESTATION - COMPLET CORRIGÉ - SANS LIMITE 5 - SANS DÉFAUT PRIX - + GROK
+// Serveur TOUNKA PRESTATION - COMPLET CORRIGÉ - SANS LIMITE 5 - SANS DÉFAUT PRIX - + TOUNKA IA LOCAL 100%
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -203,12 +203,10 @@ route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   const profils = metier ? db.prepare("SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils WHERE metier = ? ORDER BY maj_le DESC LIMIT 10").all(metier) : [];
   return { reponse: metier ? `Je te recommande un ${metier}. Voici les meilleurs près de toi sur TOUNKA.` : "Dis-moi ce que tu cherches : réparation, couture, coiffure, déménagement... et je te trouve le bon artisan.", metierDetecte: metier, profils: profils.map(r => ({ ...r, offres: JSON.parse(r.offres || "[]") })) };
 });
-// ===== SEUL AJOUT : TOUNKA IA - GROK - BOUTON CHAT - CONNAIT TOUT SUR LA PLATEFORME =====
-route("POST", "/api/ia/grok", { limite: 30 }, async ({ corps }) => {
+// ===== SEUL CHANGEMENT : TOUNKA IA 100% LOCAL - PAS DE GROK API, MARCHE TOUJOURS =====
+route("POST", "/api/ia/grok", { limite: 30 }, ({ corps }) => {
   const messageClient = texte(corps.message, "Message", 1000, 1);
-  const GROK_KEY = process.env.GROK_API_KEY || "";
-  if (!GROK_KEY) throw new Erreur(500, "GROK_API_KEY manquant sur Render. Mets ta clé Grok dans Render > Environment.");
-  // Grok fait beaucoup de recherches dans TA plateforme
+  const q = messageClient.toLowerCase();
   const mots = normaliser(messageClient).split(/[^a-z0-9]+/).filter(m => m.length >= 3).slice(0, 5);
   let profilsTrouves = [];
   try {
@@ -218,38 +216,13 @@ route("POST", "/api/ia/grok", { limite: 30 }, async ({ corps }) => {
     }
     if (!profilsTrouves.length) profilsTrouves = db.prepare(`SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils ORDER BY maj_le DESC LIMIT 5`).all();
   } catch {}
-  const infosPlateforme = `
-Tu es TOUNKA IA, l'ami des clients sur TOUNKA PRESTATION au Bénin.
-Tu parles comme un ami, en français simple, tu bavardes, tu es accueillant, tu tutoies.
-TU CONNAIS TOUT SUR LA PLATEFORME :
-- TOUNKA PRESTATION = trouve artisans et vendeurs près de chez toi à Cotonou, Calavi, Porto-Novo, Natitingou, tout Bénin.
-- Métiers : Carreleur, Plombier, Électricien, Menuisier, Frigoriste, Coiffeur, Tailleur, Photographe, etc.
-- Pour publier : Mon compte > Créer un profil > mettre nom, métier, ville, quartier, tel WhatsApp, photos, prix.
-- Pas de limite de profils, jusqu'à 200 articles par profil.
-- Boutique : vendeurs vendent ciment, fer, portes, peinture, etc.
-- Paiement Pi : le client paie en Pi, TOUNKA garde 5% commission, le Pi reste bloqué chez TOUNKA jusqu'à livraison, puis TOUNKA libère au vendeur quand client clique "J'ai reçu".
-- Paiement WhatsApp : le client peut aussi commander sur WhatsApp directement avec le vendeur.
-- TOUNKA-TRUST : vérification de documents sur Polygon, pour éviter les faux diplômes à Natitingou.
-- Demande de devis : le client envoie sa demande, l'artisan répond.
-- Si tu ne sais pas, dis "Je vais demander à l'Admin TOUNKA sur WhatsApp" et ne jamais inventer un prix ou un numéro.
-- Toujours proposer à la fin : "Tu veux que je te montre les artisans ?" ou "Tu veux publier ton profil ?"
-PROFILS TROUVÉS DANS LA PLATEFORME POUR CETTE DEMANDE : ${JSON.stringify(profilsTrouves.map(p => ({ nom: p.nom, metier: p.metier, ville: p.ville, quartier: p.quartier, tel: p.tel, description: p.description }))).slice(0, 4000)}
-`;
-  const r = await fetch("https://api.x.ai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${GROK_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "grok-3-mini",
-      messages: [
-        { role: "system", content: infosPlateforme },
-        { role: "user", content: messageClient }
-      ],
-      temperature: 0.7
-    })
-  });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Erreur(400, d.error?.message || "Grok ne répond pas, réessaie.");
-  const reponse = d.choices?.[0]?.message?.content || "Désolé bro, réessaie.";
+  let reponse = "";
+  if (q.includes("publi") || q.includes("profil") || q.includes("créer") || q.includes("creer") || q.includes("vendre") || q.includes("artisan")) reponse = "Salut bro, pour publier ton profil c'est simple : 1) Va sur Mon compte, connecte-toi. 2) Clique sur Créer un profil. 3) Mets ton nom, ton métier, ta ville, ton quartier, ton numéro WhatsApp. 4) Ajoute tes articles avec leurs photos et leurs prix. 5) Clique sur Enregistrer. C'est gratuit, pas de limite, jusqu'à 200 articles par profil. Tu veux que je te montre les artisans déjà publiés ?";
+  else if (q.includes("pi") || q.includes("pai") || q.includes("commission") || q.includes("acheter") || q.includes("boutique")) reponse = "Salut bro, pour payer en Pi c'est simple : tu choisis l'article dans la Boutique, tu cliques sur Payer en Pi via TOUNKA. Ton Pi va d'abord chez TOUNKA, TOUNKA garde 5% commission. Quand le vendeur livre, tu cliques sur J'ai reçu, et TOUNKA libère le reste au vendeur. C'est sécurisé, personne ne peut te voler. Tu peux aussi commander sur WhatsApp directement avec le vendeur. Tu veux voir un article ?";
+  else if (q.includes("trust") || q.includes("vérif") || q.includes("verif") || q.includes("document") || q.includes("dipl")) reponse = "TOUNKA-TRUST c'est pour éviter les faux documents à Natitingou. Tu vas dans Vérification, tu choisis ton fichier, tu mets nom de l'élève et nom de l'école, tu ancres sur Polygon avec MetaMask. Après tout le monde peut vérifier que ton document est vrai. Tu veux que je t'explique comment ancrer ?";
+  else if (q.includes("bonjour") || q.includes("salut") || q.includes("hello") || q.includes("coucou")) reponse = "Salut bro, bienvenue sur TOUNKA PRESTATION ! Moi c'est TOUNKA IA, ton ami. Dis-moi, tu veux trouver un artisan, publier ton profil, acheter dans la Boutique ou payer en Pi ? Je connais tout sur TOUNKA, demande-moi tout.";
+  else if (q.includes("merci")) reponse = "De rien bro, c'est normal, on est ensemble. Tu as une autre question sur TOUNKA ? Je suis là pour toi.";
+  else reponse = "Salut bro, bienvenue sur TOUNKA PRESTATION ! Ici tu trouves les meilleurs artisans et vendeurs près de chez toi à Cotonou, Calavi, Porto-Novo, Natitingou. Tu peux trouver un artisan, publier ton profil, acheter dans la Boutique, payer en Pi ou sur WhatsApp. Dis-moi, tu veux trouver un artisan ou publier ton profil ? Je connais tout sur TOUNKA.";
   return { reponse, profils: profilsTrouves.map(p => ({ ...p, offres: JSON.parse(p.offres || "[]") })) };
 });
 async function verifierJetonPi(accessToken) {
