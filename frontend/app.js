@@ -1,5 +1,5 @@
 'use strict';
-// Front-end TOUNKA PRESTATION - COMPLET CORRIGÉ - COMME AZO - VRAI PI
+// Front-end TOUNKA PRESTATION - COMPLET CORRIGÉ - COMME AZO - VRAI PI - + BOUTON GROK
 let REF = { metiers: [], lieux: {} };
 const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -62,7 +62,6 @@ async function confirmerReception(id, st){
   rendre();
 }
 
-// CORRIGÉ : affiche le VRAI message du serveur, pas juste "Erreur du serveur"
 async function api(chemin, methode = 'GET', corps) {
   let r;
   try {
@@ -131,7 +130,6 @@ function saisieLibre(titre, f) {
   i.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
   return h('div', { class: 'card' }, champ(titre, i), btn('Valider', ok, 'primary'));
 }
-// CORRIGÉ DÉFAUT PHOTO : on baisse la qualité jusqu'à passer sous 250 Ko, sinon serveur refuse (400000)
 function reduirePhoto(fichier) {
   return new Promise((ok, ko) => {
     const url = URL.createObjectURL(fichier), image = new Image();
@@ -182,6 +180,8 @@ const V = {
     return ['Trouvez le bon artisan', lieu ? `${lieu.quartier}, ${lieu.ville}` : '', [
       bandeauAccueil(),
       btn('🤖 Demander à l’IA TOUNKA - Trouve-moi un artisan', () => go('ia'), 'primary'),
+      // ===== NOUVEAU BOUTON GROK - SEUL AJOUT ICI =====
+      btn('💬 Parler à TOUNKA IA - Grok, il connaît tout sur TOUNKA', () => go('grok'), 'primary'),
       session?.utilisateur?.admin && btn('🎛️ Interface Admin', () => go('admin'), ''),
       btn('Changer de lieu', () => go('pays')),
       h('h2', {}, 'Voir les profils publiés'),
@@ -210,6 +210,46 @@ const V = {
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') demander(); };
     return ['🤖 IA TOUNKA', 'Dis-moi ton problème, je te trouve le bon artisan', [champ('Ton besoin', input), btn('Demander à l’IA', demander, 'primary'), st, res]];
+  },
+  // ===== NOUVELLE PAGE GROK - CHAT COMME WHATSAPP - SEUL AJOUT =====
+  grok: () => {
+    const chat = h('div', { class: 'col' });
+    const input = saisir('grok-q', '', { placeholder: 'Ex: Comment je publie mon profil ? Comment je paie en Pi ? Trouve-moi un plombier à Cotonou...', maxlength: 1000 });
+    const st = statut();
+    const ajouterMsg = (qui, texteMsg) => {
+      chat.append(h('div', { class: 'card' }, h('strong', {}, qui === 'moi' ? 'Toi :' : 'TOUNKA IA (Grok) :'), h('span', {}, texteMsg)));
+      chat.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    };
+    ajouterMsg('ia', 'Salut bro, bienvenue sur TOUNKA PRESTATION ! Moi c’est TOUNKA IA, je connais tout sur la plateforme. Tu veux trouver un artisan ? Publier ton profil ? Payer en Pi ? Demande-moi tout, je te réponds.');
+    const envoyer = async (texteForce) => {
+      const msg = (texteForce || input.value || '').trim();
+      if (!msg) { st.textContent = 'Écris ta question bro.'; return; }
+      ajouterMsg('moi', msg);
+      input.value = '';
+      st.textContent = 'TOUNKA IA (Grok) réfléchit, il cherche dans la plateforme...';
+      try {
+        const d = await api('/ia/grok', 'POST', { message: msg });
+        ajouterMsg('ia', d.reponse);
+        if (d.profils && d.profils.length) {
+          chat.append(h('h2', {}, 'Artisans / Vendeurs trouvés pour toi :'));
+          for (const p of d.profils) chat.append(fiche(p));
+        }
+        st.textContent = '';
+      } catch (e) { st.textContent = e.message; ajouterMsg('ia', 'Désolé bro, Grok ne répond pas pour le moment. Réessaie dans 1 min, ou demande à l’Admin TOUNKA sur WhatsApp.'); }
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') envoyer(); };
+    return ['💬 TOUNKA IA - Grok', 'Il connaît tout sur TOUNKA, il répond aux clients, il cherche dans la plateforme', [
+      h('div', { class: 'row' }, [
+        btn('Comment publier mon profil ?', () => envoyer('Comment je publie mon profil sur TOUNKA ? Explique-moi étape par étape.'), ''),
+        btn('Comment payer en Pi ?', () => envoyer('Comment je paie en Pi sur TOUNKA ? Explique-moi la commission 5% et la livraison.'), ''),
+        btn('Trouve-moi un plombier', () => envoyer('Trouve-moi un plombier près de chez moi.'), ''),
+        btn('C’est quoi TOUNKA-TRUST ?', () => envoyer('C’est quoi TOUNKA-TRUST et la vérification sur Polygon ?'), ''),
+      ]),
+      chat,
+      champ('Ta question sur TOUNKA', input),
+      btn('Envoyer à TOUNKA IA', () => envoyer(), 'primary'),
+      st
+    ]];
   },
   verification: () => {
     const CONTRACT_ADDRESS = '0xfc9b294EF729c1C6b9bbFb31756c771D191C45A4';
@@ -645,7 +685,6 @@ const V = {
       }));
     };
     dessinerArticles();
-    // CORRIGÉ : 40 -> 200
     const btnAjouter = btn('➕ + Ajouter un autre article avec sa photo', () => { if (articles.length >= 200) { st.textContent = '200 articles maximum.'; return; } articles.push({ n: '', p: '', photo: '' }); dessinerArticles(); }, 'primary');
     const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
     let photo = v.photo || '';
