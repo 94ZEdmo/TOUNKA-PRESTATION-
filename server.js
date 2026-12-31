@@ -1,4 +1,4 @@
-// Serveur TOUNKA PRESTATION - COMPLET - COMME AZO - VRAI PI - SANS SECRET
+// Serveur TOUNKA PRESTATION - COMPLET CORRIGÉ - SANS LIMITE 5 - SANS DÉFAUT PRIX
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -14,7 +14,6 @@ const PI_API = 'https://api.minepi.com/v2';
 const COMMISSION_PI = 0.05;
 const SUPER_ADMIN_TEL = (process.env.SUPER_ADMIN_TEL || "").replace(/[^\d]/g, "");
 const estSuperAdmin = (u) => !!SUPER_ADMIN_TEL && u && u.tel === SUPER_ADMIN_TEL;
-// PAS DE PI_MODE_TEST - Comme AZO, que du VRAI Pi
 
 try {
   db.prepare(`CREATE TABLE IF NOT EXISTS commandes_pi (
@@ -48,6 +47,8 @@ const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }
 const exiger = (condition, message, code = 400) => { if (!condition) throw new Erreur(code, message); };
 function texte(v, nom, max, min = 1) {
+  // CORRIGÉ DÉFAUT : si on reçoit un nombre (ex: prix 45000), on le transforme en texte au lieu de planter
+  if (typeof v === "number") v = String(v);
   exiger(v === undefined || typeof v === "string", `${nom} invalide.`);
   const t = (v ?? "").trim();
   exiger(t.length >= min, `${nom} : champ obligatoire${ min > 1 ? ` (${min} caractères minimum)` : "" }.`);
@@ -67,8 +68,14 @@ function validerProfil(c) {
   exiger(Object.hasOwn(LIEUX, p.pays), "Pays inconnu.");
   exiger(typeof p.photo === "string" && p.photo.length <= 400000 && (p.photo === "" || /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.photo)), "Photo invalide ou trop lourde.");
   const offres = c.offres ?? [];
-  exiger(Array.isArray(offres) && offres.length <= 40, "40 prestations ou articles maximum.");
-  p.offres = offres.map((o) => ({ n: texte(o?.n, "Prestation", 100), p: texte(o?.p, "Prix", 20, 0), photo: typeof o?.photo === "string" ? o.photo.slice(0, 400000) : "" }));
+  // CORRIGÉ : 40 -> 200 articles
+  exiger(Array.isArray(offres) && offres.length <= 200, "200 prestations ou articles maximum.");
+  p.offres = offres.map((o) => ({
+    n: texte(o?.n, "Prestation", 100),
+    // CORRIGÉ DÉFAUT PRIX : String() pour ne plus planter si prix en nombre
+    p: texte(o?.p == null ? "" : String(o.p), "Prix", 20, 0),
+    photo: typeof o?.photo === "string" ? o.photo.slice(0, 300000) : ""
+  }));
   p.recherche = normaliser([p.nom, p.metier, p.ville, p.quartier, p.description, ...p.offres.map((o) => o.n)].join(" "));
   p.offres = JSON.stringify(p.offres);
   return p;
@@ -112,7 +119,7 @@ route("GET", "/api/profils", {}, ({ params, u }) => {
 const trouver = (id) => { const r = db.prepare("SELECT * FROM profils WHERE id = ?").get(id); exiger(r, "Profil introuvable.", 404); return r; };
 route("GET", "/api/profils/:id", {}, ({ id, u }) => publier(trouver(id), u));
 route("POST", "/api/profils", { auth: true, limite: 30 }, ({ corps, u }) => {
-  exiger(db.prepare("SELECT COUNT(*) AS n FROM profils WHERE proprietaire_id = ?").get(u.id).n < 5, "5 profils maximum par compte.");
+  // CORRIGÉ : PAS DE LIMITE 5 - Le vendeur publie autant de profils qu'il veut
   const p = validerProfil(corps);
   const r = db.prepare(`INSERT INTO profils (proprietaire_id, ${COLONNES.join(",")}) VALUES (?${",?".repeat(COLONNES.length)})`).run(u.id, ...COLONNES.map((c) => p[c]));
   return publier(trouver(Number(r.lastInsertRowid)), u);
@@ -200,8 +207,6 @@ route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   const profils = metier ? db.prepare("SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils WHERE metier = ? ORDER BY maj_le DESC LIMIT 10").all(metier) : [];
   return { reponse: metier ? `Je te recommande un ${metier}. Voici les meilleurs près de toi sur TOUNKA.` : "Dis-moi ce que tu cherches : réparation, couture, coiffure, déménagement... et je te trouve le bon artisan.", metierDetecte: metier, profils: profils.map(r => ({ ...r, offres: JSON.parse(r.offres || "[]") })) };
 });
-
-// ===== PI TOUNKA - COMME AZO - VRAI PI - SANS MODE TEST =====
 async function verifierJetonPi(accessToken) {
   const r = await fetch(`${PI_API}/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!r.ok) return null;
@@ -257,11 +262,10 @@ route("POST", "/api/pi/livrer", { auth: true }, ({ corps }) => {
   try { db.prepare(`UPDATE commandes_pi SET statut = 'Livre - TOUNKA a envoye au vendeur' WHERE id = ?`).run(id); } catch {}
   return { ok: true };
 });
-
 async function lireCorps(req) {
   const morceaux = []; let taille = 0;
-  for await (const m of req) { taille += m.length; if (taille <= 5000000) morceaux.push(m); }
-  exiger(taille <= 5000000, "Envoi trop lourd.", 413);
+  for await (const m of req) { taille += m.length; if (taille <= 12000000) morceaux.push(m); }
+  exiger(taille <= 12000000, "Envoi trop lourd.", 413);
   if (!taille) return {};
   exiger((req.headers["content-type"] || "").startsWith("application/json"), "Format JSON attendu.", 415);
   let c; try { c = JSON.parse(Buffer.concat(morceaux).toString()); } catch { throw new Erreur(400, "JSON invalide."); }
@@ -275,7 +279,6 @@ export const serveur = createServer(async (req, res) => {
     const url = new URL(req.url, "http://local");
     if (url.pathname === "/validation-key.txt") {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
-      // CORRIGÉ : AUCUNE clé en dur, seulement Render > Environment
       return res.end(process.env.PI_VALIDATION_KEY || "");
     }
     if (!url.pathname.startsWith("/api/")) {
