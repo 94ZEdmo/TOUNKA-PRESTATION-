@@ -62,7 +62,7 @@ async function confirmerReception(id, st){
   rendre();
 }
 
-// COMME AZO : pas de mode local pi-, si 401 on déconnecte
+// CORRIGÉ : affiche le VRAI message du serveur, pas juste "Erreur du serveur"
 async function api(chemin, methode = 'GET', corps) {
   let r;
   try {
@@ -74,7 +74,10 @@ async function api(chemin, methode = 'GET', corps) {
   } catch { throw new Error('Pas de connexion au serveur. Vérifiez votre réseau.'); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && session && !chemin.startsWith('/auth')) { session = null; ecrire('tounka-session', null); }
-  if (!r.ok) throw new Error(d.erreur || d.error || 'Erreur du serveur.');
+  if (!r.ok) {
+    console.log("Erreur serveur détail:", r.status, d);
+    throw new Error(d.erreur || d.error || ('Erreur du serveur (' + r.status + '). Réessaie, ou réduis tes photos.'));
+  }
   return d;
 }
 
@@ -128,14 +131,22 @@ function saisieLibre(titre, f) {
   i.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
   return h('div', { class: 'card' }, champ(titre, i), btn('Valider', ok, 'primary'));
 }
+// CORRIGÉ DÉFAUT PHOTO : on baisse la qualité jusqu'à passer sous 250 Ko, sinon serveur refuse (400000)
 function reduirePhoto(fichier) {
   return new Promise((ok, ko) => {
     const url = URL.createObjectURL(fichier), image = new Image();
     image.onload = () => {
       const k = Math.min(1, 800 / Math.max(image.width, image.height)), c = document.createElement('canvas');
-      c.width = image.width * k; c.height = image.height * k;
+      c.width = Math.max(1, Math.round(image.width * k)); c.height = Math.max(1, Math.round(image.height * k));
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(image, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.7));
+      URL.revokeObjectURL(url);
+      let qualite = 0.7;
+      let data = c.toDataURL('image/jpeg', qualite);
+      while (data.length > 250000 && qualite > 0.2) {
+        qualite -= 0.1;
+        data = c.toDataURL('image/jpeg', qualite);
+      }
+      ok(data);
     };
     image.onerror = () => { URL.revokeObjectURL(url); ko(new Error('Image illisible. Choisissez un fichier JPEG ou PNG.')); };
     image.src = url;
@@ -607,7 +618,7 @@ const V = {
     const tel = saisir('tel', v.tel, { type: 'tel' });
     const description = zone('description', v.description, 3);
     const st = statut();
-    let articles = (v.offres && v.offres.length ? v.offres : [{ n: '', p: '', photo: '' }]).map(o => ({ n: o.n || '', p: o.p || '', photo: o.photo || '' }));
+    let articles = (v.offres && v.offres.length ? v.offres : [{ n: '', p: '', photo: '' }]).map(o => ({ n: o.n || '', p: o.p == null ? '' : String(o.p), photo: o.photo || '' }));
     const zoneArticles = h('div', { class: 'col' });
     const dessinerArticles = () => {
       zoneArticles.replaceChildren(...articles.map((a, i) => {
@@ -634,7 +645,8 @@ const V = {
       }));
     };
     dessinerArticles();
-    const btnAjouter = btn('➕ + Ajouter un autre article avec sa photo', () => { if (articles.length >= 40) { st.textContent = '40 articles maximum.'; return; } articles.push({ n: '', p: '', photo: '' }); dessinerArticles(); }, 'primary');
+    // CORRIGÉ : 40 -> 200
+    const btnAjouter = btn('➕ + Ajouter un autre article avec sa photo', () => { if (articles.length >= 200) { st.textContent = '200 articles maximum.'; return; } articles.push({ n: '', p: '', photo: '' }); dessinerArticles(); }, 'primary');
     const fichier = h('input', { id: 'photo', type: 'file', accept: 'image/*' });
     let photo = v.photo || '';
     fichier.onchange = async () => {
@@ -642,7 +654,7 @@ const V = {
       try { photo = await reduirePhoto(fichier.files[0]); st.textContent = 'Photo profil prête.'; } catch (e) { st.textContent = e.message; }
     };
     const enregistrer = async () => {
-      const offres = articles.filter(a => a.n.trim()).map(a => ({ n: a.n.trim(), p: (a.p || '').trim().replace(/\s*FCFA$/i, ''), photo: a.photo || '' }));
+      const offres = articles.filter(a => a.n.trim()).map(a => ({ n: a.n.trim(), p: String(a.p || '').trim().replace(/\s*FCFA$/i, ''), photo: a.photo || '' }));
       const corps = { type: type.value, nom: nom.value, metier: metier.value, pays: pays.value, ville: ville.value, quartier: quartier.value, tel: tel.value, description: description.value, photo, offres };
       const p = await api(id ? '/profils/' + id : '/profils', id ? 'PUT' : 'POST', corps);
       stack = [{ v: 'compte' }, { v: 'profil', id: p.id }]; rendre();
