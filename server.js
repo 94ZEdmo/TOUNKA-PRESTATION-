@@ -1,4 +1,4 @@
-// Serveur TOUNKA PRESTATION - COMPLET CORRIGÉ - SANS LIMITE 5 - SANS DÉFAUT PRIX
+// Serveur TOUNKA PRESTATION - COMPLET CORRIGÉ - SANS LIMITE 5 - SANS DÉFAUT PRIX - + GROK
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -47,7 +47,6 @@ const DUREE_SESSION = 30 * 24 * 3600 * 1000;
 class Erreur extends Error { constructor(code, message) { super(message); this.code = code; } }
 const exiger = (condition, message, code = 400) => { if (!condition) throw new Erreur(code, message); };
 function texte(v, nom, max, min = 1) {
-  // CORRIGÉ DÉFAUT : si on reçoit un nombre (ex: prix 45000), on le transforme en texte au lieu de planter
   if (typeof v === "number") v = String(v);
   exiger(v === undefined || typeof v === "string", `${nom} invalide.`);
   const t = (v ?? "").trim();
@@ -68,11 +67,9 @@ function validerProfil(c) {
   exiger(Object.hasOwn(LIEUX, p.pays), "Pays inconnu.");
   exiger(typeof p.photo === "string" && p.photo.length <= 400000 && (p.photo === "" || /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.photo)), "Photo invalide ou trop lourde.");
   const offres = c.offres ?? [];
-  // CORRIGÉ : 40 -> 200 articles
   exiger(Array.isArray(offres) && offres.length <= 200, "200 prestations ou articles maximum.");
   p.offres = offres.map((o) => ({
     n: texte(o?.n, "Prestation", 100),
-    // CORRIGÉ DÉFAUT PRIX : String() pour ne plus planter si prix en nombre
     p: texte(o?.p == null ? "" : String(o.p), "Prix", 20, 0),
     photo: typeof o?.photo === "string" ? o.photo.slice(0, 300000) : ""
   }));
@@ -119,7 +116,6 @@ route("GET", "/api/profils", {}, ({ params, u }) => {
 const trouver = (id) => { const r = db.prepare("SELECT * FROM profils WHERE id = ?").get(id); exiger(r, "Profil introuvable.", 404); return r; };
 route("GET", "/api/profils/:id", {}, ({ id, u }) => publier(trouver(id), u));
 route("POST", "/api/profils", { auth: true, limite: 30 }, ({ corps, u }) => {
-  // CORRIGÉ : PAS DE LIMITE 5 - Le vendeur publie autant de profils qu'il veut
   const p = validerProfil(corps);
   const r = db.prepare(`INSERT INTO profils (proprietaire_id, ${COLONNES.join(",")}) VALUES (?${",?".repeat(COLONNES.length)})`).run(u.id, ...COLONNES.map((c) => p[c]));
   return publier(trouver(Number(r.lastInsertRowid)), u);
@@ -206,6 +202,55 @@ route("POST", "/api/ia/recommander", { limite: 30 }, ({ corps }) => {
   else if (q.includes("maquill") || q.includes("beauté") || q.includes("beaute") || q.includes("estheti")) metier = "Esthéticienne / Maquilleuse";
   const profils = metier ? db.prepare("SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils WHERE metier = ? ORDER BY maj_le DESC LIMIT 10").all(metier) : [];
   return { reponse: metier ? `Je te recommande un ${metier}. Voici les meilleurs près de toi sur TOUNKA.` : "Dis-moi ce que tu cherches : réparation, couture, coiffure, déménagement... et je te trouve le bon artisan.", metierDetecte: metier, profils: profils.map(r => ({ ...r, offres: JSON.parse(r.offres || "[]") })) };
+});
+// ===== SEUL AJOUT : TOUNKA IA - GROK - BOUTON CHAT - CONNAIT TOUT SUR LA PLATEFORME =====
+route("POST", "/api/ia/grok", { limite: 30 }, async ({ corps }) => {
+  const messageClient = texte(corps.message, "Message", 1000, 1);
+  const GROK_KEY = process.env.GROK_API_KEY || "";
+  if (!GROK_KEY) throw new Erreur(500, "GROK_API_KEY manquant sur Render. Mets ta clé Grok dans Render > Environment.");
+  // Grok fait beaucoup de recherches dans TA plateforme
+  const mots = normaliser(messageClient).split(/[^a-z0-9]+/).filter(m => m.length >= 3).slice(0, 5);
+  let profilsTrouves = [];
+  try {
+    if (mots.length) {
+      const cond = mots.map(() => "instr(recherche, ?) > 0").join(" OR ");
+      profilsTrouves = db.prepare(`SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils WHERE ${cond} ORDER BY maj_le DESC LIMIT 10`).all(...mots);
+    }
+    if (!profilsTrouves.length) profilsTrouves = db.prepare(`SELECT id, nom, metier, ville, quartier, tel, description, offres, photo FROM profils ORDER BY maj_le DESC LIMIT 5`).all();
+  } catch {}
+  const infosPlateforme = `
+Tu es TOUNKA IA, l'ami des clients sur TOUNKA PRESTATION au Bénin.
+Tu parles comme un ami, en français simple, tu bavardes, tu es accueillant, tu tutoies.
+TU CONNAIS TOUT SUR LA PLATEFORME :
+- TOUNKA PRESTATION = trouve artisans et vendeurs près de chez toi à Cotonou, Calavi, Porto-Novo, Natitingou, tout Bénin.
+- Métiers : Carreleur, Plombier, Électricien, Menuisier, Frigoriste, Coiffeur, Tailleur, Photographe, etc.
+- Pour publier : Mon compte > Créer un profil > mettre nom, métier, ville, quartier, tel WhatsApp, photos, prix.
+- Pas de limite de profils, jusqu'à 200 articles par profil.
+- Boutique : vendeurs vendent ciment, fer, portes, peinture, etc.
+- Paiement Pi : le client paie en Pi, TOUNKA garde 5% commission, le Pi reste bloqué chez TOUNKA jusqu'à livraison, puis TOUNKA libère au vendeur quand client clique "J'ai reçu".
+- Paiement WhatsApp : le client peut aussi commander sur WhatsApp directement avec le vendeur.
+- TOUNKA-TRUST : vérification de documents sur Polygon, pour éviter les faux diplômes à Natitingou.
+- Demande de devis : le client envoie sa demande, l'artisan répond.
+- Si tu ne sais pas, dis "Je vais demander à l'Admin TOUNKA sur WhatsApp" et ne jamais inventer un prix ou un numéro.
+- Toujours proposer à la fin : "Tu veux que je te montre les artisans ?" ou "Tu veux publier ton profil ?"
+PROFILS TROUVÉS DANS LA PLATEFORME POUR CETTE DEMANDE : ${JSON.stringify(profilsTrouves.map(p => ({ nom: p.nom, metier: p.metier, ville: p.ville, quartier: p.quartier, tel: p.tel, description: p.description }))).slice(0, 4000)}
+`;
+  const r = await fetch("https://api.x.ai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${GROK_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "grok-3-mini",
+      messages: [
+        { role: "system", content: infosPlateforme },
+        { role: "user", content: messageClient }
+      ],
+      temperature: 0.7
+    })
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Erreur(400, d.error?.message || "Grok ne répond pas, réessaie.");
+  const reponse = d.choices?.[0]?.message?.content || "Désolé bro, réessaie.";
+  return { reponse, profils: profilsTrouves.map(p => ({ ...p, offres: JSON.parse(p.offres || "[]") })) };
 });
 async function verifierJetonPi(accessToken) {
   const r = await fetch(`${PI_API}/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
